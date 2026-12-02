@@ -149,6 +149,52 @@ def test_download_needs_a_period_or_a_range():
         yahoo.download("TEST")
 
 
+class InfoBlockedTicker:
+    """Yahoo as seen from a cloud host: `info` refused, chart endpoint fine."""
+
+    def __init__(self, metadata):
+        self.metadata = metadata
+
+    @property
+    def info(self):
+        raise ConnectionError("401 Unauthorized: Invalid Crumb")
+
+    def get_history_metadata(self):
+        return self.metadata
+
+
+def test_check_symbol_takes_name_and_type_from_chart_when_info_is_blocked(monkeypatch):
+    metadata = {
+        "longName": "Apple Inc.",
+        "shortName": "Apple Inc.",
+        "instrumentType": "EQUITY",
+        "firstTradeDate": pd.Timestamp("1980-12-12 09:30:00", tz="America/New_York"),
+    }
+    monkeypatch.setattr(yahoo.yf, "Ticker", lambda symbol: InfoBlockedTicker(metadata))
+    monkeypatch.setattr(
+        yahoo.yf, "download",
+        lambda *arguments, **keywords: pd.DataFrame({"Close": [138.5, 139.06]}),
+    )
+    check = yahoo.check_symbol("AAPL")
+    assert check["exists"] is True
+    assert check["confirmed_by"] == ["yf.download"]
+    assert check["name"] == "Apple Inc."
+    assert check["suggested_type"] == "stock"
+    assert str(check["inception_date"]) == "1980-12-12"
+    assert check["latest_close"] == 139.06
+
+
+def test_fetch_inception_date_falls_back_to_chart_epoch(monkeypatch):
+    metadata = {"shortName": "Gold Feb 27", "instrumentType": "FUTURE", "firstTradeDate": 967608000}
+    monkeypatch.setattr(yahoo.yf, "Ticker", lambda symbol: InfoBlockedTicker(metadata))
+    assert str(yahoo.fetch_inception_date("GC=F")) == "2000-08-30"
+
+
+def test_chart_details_is_none_when_chart_has_nothing(monkeypatch):
+    monkeypatch.setattr(yahoo.yf, "Ticker", lambda symbol: InfoBlockedTicker({}))
+    assert yahoo.fetch_chart_details("NOPE") is None
+
+
 def make_request(accept_encoding):
     headers = [(b"accept-encoding", accept_encoding.encode())] if accept_encoding else []
     return Request({"type": "http", "headers": headers})

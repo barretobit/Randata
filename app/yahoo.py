@@ -7,6 +7,7 @@ as an empty result.
 """
 
 import time
+from collections.abc import Mapping
 from datetime import date, datetime, timezone
 
 import pandas as pd
@@ -120,6 +121,40 @@ def inception_from_info(info) -> date | None:
         return None
 
 
+def fetch_chart_details(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECONDS) -> dict | None:
+    """Name, Yahoo quote type and first-trade date from Yahoo's chart endpoint, or None.
+
+    The chart endpoint is the one that serves price history. Yahoo often refuses
+    the `info` (quoteSummary) endpoint from cloud hosts such as Render while the
+    chart endpoint keeps working, so this is the fallback whenever `info` fails.
+    """
+    try:
+        metadata = with_rate_limit_retry(
+            lambda: yf.Ticker(symbol).get_history_metadata(), symbol, retry_base
+        )
+    except Exception as error:
+        logger.warning("Could not fetch chart metadata for %s: %s", symbol, error)
+        return None
+    if not isinstance(metadata, Mapping):
+        return None
+    # Read only the base keys: touching the lazy "tradingPeriods" key triggers an extra intraday request.
+    name = metadata.get("longName") or metadata.get("shortName")
+    quote_type = metadata.get("instrumentType")
+    first_trade = metadata.get("firstTradeDate")
+    if name is None and quote_type is None and first_trade is None:
+        return None
+
+    inception_date = None
+    if isinstance(first_trade, datetime):  # pandas Timestamps are datetimes too
+        inception_date = first_trade.date()
+    elif first_trade is not None:
+        try:
+            inception_date = datetime.fromtimestamp(float(first_trade), tz=timezone.utc).date()
+        except (TypeError, ValueError, OSError, OverflowError):
+            inception_date = None
+    return {"name": name, "quote_type": quote_type, "inception_date": inception_date}
+
+
 def fetch_inception_date(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECONDS) -> date | None:
     """A symbol's first-trade date from Yahoo, or None if unavailable."""
     try:
@@ -127,9 +162,14 @@ def fetch_inception_date(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECON
     except YFRateLimitError:
         raise
     except Exception as error:
-        logger.warning("Could not fetch inception date for %s: %s", symbol, error)
-        return None
-    return inception_from_info(info)
+        logger.warning("Could not fetch Yahoo info for %s, trying chart metadata: %s", symbol, error)
+        info = None
+    inception_date = inception_from_info(info)
+    if inception_date is None:
+        chart_details = fetch_chart_details(symbol, retry_base)
+        if chart_details:
+            inception_date = chart_details["inception_date"]
+    return inception_date
 
 
 def check_symbol(symbol: str) -> dict:
@@ -172,6 +212,18 @@ def check_symbol(symbol: str) -> dict:
         name = info.get("longName") or info.get("shortName")
         quote_type = info.get("quoteType")
         inception_date = inception_from_info(info)
+    elif exists:
+        logger.warning(
+            "Yahoo info unavailable for %s (%s); using chart metadata instead.",
+            symbol, info_error or "empty payload",
+        )
+
+    if exists and (name is None or quote_type is None or inception_date is None):
+        chart_details = fetch_chart_details(symbol)
+        if chart_details:
+            name = name or chart_details["name"]
+            quote_type = quote_type or chart_details["quote_type"]
+            inception_date = inception_date or chart_details["inception_date"]
 
     latest_close = None
     if frame is not None:
