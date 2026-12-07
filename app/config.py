@@ -27,6 +27,12 @@ BACKFILL_DELAY_SECONDS = float(os.getenv("BACKFILL_DELAY_SECONDS", "2.0"))
 BACKFILL_JITTER_SECONDS = float(os.getenv("BACKFILL_JITTER_SECONDS", "1.0"))
 INGEST_DELAY_SECONDS = float(os.getenv("INGEST_DELAY_SECONDS", "1.0"))
 INGEST_JITTER_SECONDS = float(os.getenv("INGEST_JITTER_SECONDS", "0.5"))
+# When the nightly ingestion runs (UTC): after the US close (21:00 UTC in winter,
+# 20:00 in summer) and before midnight in Zürich and Frankfurt (23:00 UTC in
+# winter, 22:00 in summer). Run after that midnight, Yahoo's newest daily bar of
+# the European exchanges fails the OHLC check and is only stored a night later.
+INGEST_HOUR_UTC = int(os.getenv("INGEST_HOUR_UTC", "21"))
+INGEST_MINUTE_UTC = int(os.getenv("INGEST_MINUTE_UTC", "30"))
 # Re-fetch a small recent overlap to include delayed bars and provider corrections.
 INGEST_OVERLAP_DAYS = int(os.getenv("INGEST_OVERLAP_DAYS", "7"))
 # Avoid treating long exchange holidays as missing bars; crypto trades every day.

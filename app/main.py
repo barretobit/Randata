@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from . import cache, catalog
+from .config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC
 from .db import SessionLocal
 from .ingestion import IngestionAlreadyRunning, ingest_daily_all
 from .logging_config import get_logger
@@ -34,9 +35,11 @@ async def lifespan(_app: FastAPI):
     scheduler = None
     if SessionLocal is not None:
         scheduler = BackgroundScheduler(timezone="UTC")
-        scheduler.add_job(_scheduled_ingest, "cron", hour=23, minute=0)
+        scheduler.add_job(_scheduled_ingest, "cron", hour=INGEST_HOUR_UTC, minute=INGEST_MINUTE_UTC)
         scheduler.start()
-        logger.info("Daily ingestion scheduler started (daily at 23:00 UTC).")
+        logger.info(
+            "Daily ingestion scheduler started (daily at %02d:%02d UTC).", INGEST_HOUR_UTC, INGEST_MINUTE_UTC
+        )
     else:
         logger.warning("DATABASE_URL not set — scheduler disabled.")
     yield

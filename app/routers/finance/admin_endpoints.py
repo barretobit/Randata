@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ... import cache, catalog, price_repository
 from ...asset_repository import add_asset, asset_exists, get_all_assets
-from ...config import SLOW_YAHOO_RETRY_BASE_SECONDS
+from ...config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC, SLOW_YAHOO_RETRY_BASE_SECONDS
 from ...db import get_db
 from ...ingestion import (
     IngestionAlreadyRunning,
@@ -371,7 +371,7 @@ def run_backfill_inception_dates():
         "overlapping recent date range to capture delayed bars or corrections. Assets are "
         "periodically assigned a full-history audit. Suspicious or structurally invalid bars "
         "are skipped and logged. This is the same work the automatic scheduler does daily at "
-        "23:00 UTC. Protected by the `X-Admin-Key` header (send the value of the "
+        f"{INGEST_HOUR_UTC:02d}:{INGEST_MINUTE_UTC:02d} UTC. Protected by the `X-Admin-Key` header (send the value of the "
         "`ADMIN_KEY` environment variable).\n\n"
         "Returns the number of rows written per asset plus the latest stored value for each."
     ),

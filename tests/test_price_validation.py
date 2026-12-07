@@ -98,10 +98,17 @@ def test_upserts_are_sent_as_one_batch(fake_session):
     assert len(fake_session.writes) == 30
 
 
-def test_invalid_ohlc_bar_is_skipped(fake_session):
+def test_invalid_ohlc_bar_is_skipped(fake_session, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(ingestion, "_log_warning", lambda symbol, message: warnings.append(message))
     frame = make_frame(random_walk(10, 0.01))
     frame.iloc[4, frame.columns.get_loc("High")] = 1.0  # high below low
-    assert ingestion._store_frame("TEST", frame) == 9
+    frame.iloc[6, frame.columns.get_loc("Open")] = float("nan")  # no open sent
+    assert ingestion._store_frame("TEST", frame) == 8
+    # The log shows what was rejected, so a recurring cause can be told apart.
+    assert f"Skipped invalid OHLC bar for TEST on {frame_dates(frame)[4]} (open " in warnings[0]
+    assert "high 1.0, low" in warnings[0]
+    assert warnings[1].startswith(f"Skipped invalid OHLC bar for TEST on {frame_dates(frame)[6]} (open missing, high ")
 
 
 def test_readjusted_history_is_detected(fake_session):

@@ -122,9 +122,13 @@ def _store_frame(symbol: str, frame: pd.DataFrame) -> int:
     confirmed a night later, when the overlap window fetches it again. Any bar
     confirmed as a spike is then also deleted if it was stored earlier.
     """
-    bars, invalid_dates = frame_to_bars(symbol, frame)
-    for invalid_date in invalid_dates:
-        _log_warning(symbol, f"Skipped invalid OHLC bar for {symbol} on {invalid_date}.")
+    bars, invalid_rows = frame_to_bars(symbol, frame)
+    for invalid_row in invalid_rows:
+        prices = ", ".join(
+            f"{column} {'missing' if invalid_row[column] is None else invalid_row[column]}"
+            for column in ("open", "high", "low", "close")
+        )
+        _log_warning(symbol, f"Skipped invalid OHLC bar for {symbol} on {invalid_row['date']} ({prices}).")
     if not bars:
         return 0
     prior_closes = price_repository.get_recent_closes_before(
@@ -326,7 +330,7 @@ def _repair_cluster(symbol: str, target_dates: list, retry_base: float) -> tuple
     if frame.empty:
         raise ValueError(f"Yahoo returned no history for {symbol} audit range.")
 
-    yahoo_bars, _invalid_dates = frame_to_bars(symbol, frame)
+    yahoo_bars, _invalid_rows = frame_to_bars(symbol, frame)
     yahoo_closes = [(bar["date"], bar["close"]) for bar in yahoo_bars]
     yahoo_spike_dates = {yahoo_closes[index][0] for index in find_price_spikes(yahoo_closes)}
     yahoo_bars_by_date = {bar["date"]: bar for bar in yahoo_bars}

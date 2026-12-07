@@ -116,16 +116,22 @@ def find_price_spikes(closes: list[tuple]) -> set[int]:
     return spikes
 
 
-def frame_to_bars(symbol: str, frame: pd.DataFrame) -> tuple[list[dict], list]:
-    """Split a Yahoo frame into upsert-ready bar dicts and the dates of structurally invalid rows."""
+def frame_to_bars(symbol: str, frame: pd.DataFrame) -> tuple[list[dict], list[dict]]:
+    """Split a Yahoo frame into upsert-ready bar dicts and its structurally invalid rows.
+
+    Each invalid row is {date, open, high, low, close}, a price being None when
+    Yahoo sent none, so the log can show what was rejected.
+    """
     bars = []
-    invalid_dates = []
+    invalid_rows = []
     for timestamp, row in frame.sort_index().iterrows():
         open_price, high, low, close = (
             finite_number(row[column]) for column in ("Open", "High", "Low", "Close")
         )
         if not valid_ohlc((open_price, high, low, close)):
-            invalid_dates.append(timestamp.date())
+            invalid_rows.append({
+                "date": timestamp.date(), "open": open_price, "high": high, "low": low, "close": close,
+            })
             continue
         volume = finite_number(row["Volume"])
         bars.append({
@@ -137,7 +143,7 @@ def frame_to_bars(symbol: str, frame: pd.DataFrame) -> tuple[list[dict], list]:
             "close":  close,
             "volume": int(volume) if volume is not None else None,
         })
-    return bars, invalid_dates
+    return bars, invalid_rows
 
 
 def find_suspicious_bars(bars: list[dict]) -> list:
