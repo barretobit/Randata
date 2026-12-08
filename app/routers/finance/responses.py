@@ -10,6 +10,20 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 
 from ... import cache
+from ...config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC
+
+# Shared notes for the OpenAPI descriptions of endpoints that serve prices.
+CURRENCY_NOTE = (
+    "Prices are in the asset's `currency`, as Yahoo Finance names it (`USD`, `EUR`, `JPY`, ...). "
+    "`GBp` means British pence: divide by 100 for pounds. It is `null` until the asset's first "
+    "price download."
+)
+NEWEST_BAR_NOTE = (
+    "**The newest bar can still be in progress.** FX pairs and crypto trade around the clock, so "
+    f"the nightly run ({INGEST_HOUR_UTC:02d}:{INGEST_MINUTE_UTC:02d} UTC) stores their bar before "
+    "that day ends, and a run while an exchange is open stores that session's unfinished bar. The "
+    "next run re-fetches the last days and replaces it with the final bar."
+)
 
 # Compressed large responses, kept until the price cache is reloaded.
 _compressed_responses: OrderedDict[tuple, bytes] = OrderedDict()

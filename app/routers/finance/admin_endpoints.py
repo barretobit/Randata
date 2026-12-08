@@ -45,7 +45,7 @@ class UpdateAssetRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=100, description="New display name. Omit to keep the current one.")
     properties: Optional[dict] = Field(
         None,
-        description="Properties to set (`region`, `display`, `unit`, ...). Keys left out keep their value; "
+        description="Properties to set (`region`, `display`, `unit`, `currency`, ...). Keys left out keep their value; "
                     "a key set to `null` is removed.",
     )
 
@@ -84,35 +84,43 @@ def _single_backfill_response(symbol: str, rows_written: int, session: Session) 
 
 
 def _bulk_job_response(results: dict, session: Session) -> dict:
-    """Rows written per tracked asset plus each asset's latest stored bar."""
+    """Rows written per tracked asset (then per stored untracked symbol the job updated) plus each latest bar."""
     assets = get_all_assets(session)
-    latest = price_repository.get_latest_bars([asset["symbol"] for asset in assets], session)
+    tracked_symbols = {asset["symbol"] for asset in assets}
+    untracked = [
+        {"symbol": symbol, "name": None, "asset_type": None}
+        for symbol in results
+        if symbol not in tracked_symbols
+    ]
+    entries = assets + untracked
+    latest = price_repository.get_latest_bars([entry["symbol"] for entry in entries], session)
     return {
         "status":     "done",
         "fetched_at": _now(),
         "results": [
             {
-                "symbol":       asset["symbol"],
-                "name":         asset["name"],
-                "asset_type":   asset["asset_type"],
-                "rows_written": results.get(asset["symbol"]),
-                "latest":       price_bar_to_dict(latest.get(asset["symbol"])),
+                "symbol":       entry["symbol"],
+                "name":         entry["name"],
+                "asset_type":   entry["asset_type"],
+                "rows_written": results.get(entry["symbol"]),
+                "latest":       price_bar_to_dict(latest.get(entry["symbol"])),
             }
-            for asset in assets
+            for entry in entries
         ],
     }
 
 
 def _identify_new_asset(symbol: str, name: str | None, asset_type: str | None, always_verify: bool):
-    """Name, asset type and inception date for a symbol about to be tracked.
+    """Name, asset type, inception date and price currency for a symbol about to be tracked.
 
     Missing values come from Yahoo Finance. Raises 409 if the symbol is already
     tracked and 422 if Yahoo does not know it or no asset type can be inferred.
+    Without a check, the currency is None: the first price download fills it in.
     """
     if asset_exists(symbol):
         raise HTTPException(status_code=409, detail=f"Symbol '{symbol}' is already tracked.")
     if name is not None and asset_type is not None and not always_verify:
-        return name, asset_type, None
+        return name, asset_type, None, None
     check = check_symbol(symbol)
     if not check["exists"]:
         raise HTTPException(
@@ -125,7 +133,15 @@ def _identify_new_asset(symbol: str, name: str | None, asset_type: str | None, a
             status_code=422,
             detail=f"Could not infer an asset category for '{symbol}'. Provide an explicit asset_type.",
         )
-    return name or check["name"] or symbol, asset_type, check.get("inception_date")
+    return name or check["name"] or symbol, asset_type, check.get("inception_date"), check.get("currency")
+
+
+def _with_currency(properties: dict | None, currency: str | None) -> dict:
+    """The properties plus Yahoo's price currency, unless the caller already set one."""
+    properties = dict(properties or {})
+    if currency and "currency" not in properties:
+        properties["currency"] = currency
+    return properties
 
 
 def _add_asset_or_409(symbol, name, asset_type, properties=None, inception_date=None) -> dict:
@@ -176,16 +192,19 @@ def check_asset_symbol(
     description=(
         "Inserts a new symbol into the `assets` table. `name` and `asset_type` are optional: "
         "if omitted they are inferred from Yahoo Finance (`asset_type` must then be one of "
-        "`fx`, `index`, `metal`, `stock`, `etf`, `crypto`). After adding, use "
+        "`fx`, `index`, `metal`, `stock`, `etf`, `crypto`). The price currency Yahoo reports is "
+        "stored as the `currency` property (unless `properties` already sets one); when Yahoo is "
+        "not asked, the first history download fills it in. After adding, use "
         "`POST /finance/admin/assets/{symbol}/backfill` to fetch its history."
     ),
     responses=examples.ADD_TRACKED_ASSET,
 )
 def add_tracked_asset(payload: AddAssetRequest):
-    name, asset_type, inception_date = _identify_new_asset(
+    name, asset_type, inception_date, currency = _identify_new_asset(
         payload.symbol, payload.name, payload.asset_type, always_verify=False
     )
-    asset = _add_asset_or_409(payload.symbol, name, asset_type, payload.properties, inception_date)
+    properties = _with_currency(payload.properties, currency)
+    asset = _add_asset_or_409(payload.symbol, name, asset_type, properties, inception_date)
     catalog.load()
     return asset
 
@@ -195,7 +214,7 @@ def add_tracked_asset(payload: AddAssetRequest):
     summary="Onboard a new asset from just its symbol (admin)",
     description=(
         "One-call onboarding. Given only a Yahoo Finance symbol this endpoint:\n\n"
-        "1. Verifies the symbol and pulls its metadata (name + suggested asset type) from Yahoo Finance.\n"
+        "1. Verifies the symbol and pulls its metadata (name, suggested asset type, price currency) from Yahoo Finance.\n"
         "2. Inserts the asset into the `assets` catalogue, so it appears in every public endpoint.\n"
         "3. Backfills the configured history window of daily data (gentle exponential backoff on rate limits).\n"
         "4. Rebuilds the in-memory catalogue and price cache so the new asset is served everywhere.\n\n"
@@ -210,10 +229,10 @@ def add_tracked_asset(payload: AddAssetRequest):
 )
 def onboard_asset(payload: OnboardAssetRequest, session: Session = Depends(get_db)):
     symbol = payload.symbol
-    name, asset_type, inception_date = _identify_new_asset(
+    name, asset_type, inception_date, currency = _identify_new_asset(
         symbol, payload.name, payload.asset_type, always_verify=True
     )
-    asset = _add_asset_or_409(symbol, name, asset_type, inception_date=inception_date)
+    asset = _add_asset_or_409(symbol, name, asset_type, _with_currency(None, currency), inception_date)
     try:
         rows_written = backfill(symbol, retry_base=SLOW_YAHOO_RETRY_BASE_SECONDS)
     except Exception as error:
@@ -287,6 +306,8 @@ _BACKFILL_SYMBOL_DESCRIPTION = (
     "retries with exponential backoff if rate limited.\n\n"
     "`symbol` is any valid Yahoo Finance ticker (e.g. `^VIX`, `LTC-USD`, `GC=F`). "
     "Upserts, so re-running just refreshes existing rows. Takes ~1 minute.\n\n"
+    "A symbol stored this way without being in the `assets` table stays out of the catalogue, "
+    "but the nightly ingestion keeps its history current like a tracked asset.\n\n"
     "For bulk/backfilling-many use the slow endpoint `POST /finance/admin/backfill-missing`."
 )
 
@@ -423,12 +444,15 @@ def run_backfill_inception_dates():
     "/admin/ingest-daily",
     summary="Run daily ingestion now (admin)",
     description=(
-        "Checks stored history for every tracked asset, repairs detected gaps, and fetches an "
+        "Checks stored history for every tracked asset (and every stored symbol outside the "
+        "catalogue), repairs detected gaps, and fetches an "
         "overlapping recent date range to capture delayed bars or corrections. Assets are "
         "periodically assigned a full-history audit. Suspicious or structurally invalid bars "
         "are skipped and logged. This is the same work the automatic scheduler does daily at "
         f"{INGEST_HOUR_UTC:02d}:{INGEST_MINUTE_UTC:02d} UTC. Protected by the `X-Admin-Key` header (send the value of the "
         "`ADMIN_KEY` environment variable).\n\n"
+        "Writes a `Daily ingestion started.` row and a `Daily ingestion finished ...` summary row "
+        "(symbols, rows written, failed symbols, history audit outcome) to `api_logs`.\n\n"
         "Returns the number of rows written per asset plus the latest stored value for each."
     ),
     responses=examples.RUN_DAILY_INGEST,

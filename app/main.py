@@ -9,7 +9,7 @@ from . import cache, catalog
 from .config import HISTORY_PURGE_HOUR_UTC, HISTORY_PURGE_MINUTE_UTC, INGEST_HOUR_UTC, INGEST_MINUTE_UTC
 from .db import SessionLocal
 from .ingestion import IngestionAlreadyRunning, ingest_daily_all, purge_old_history
-from .logging_config import get_logger
+from .logging_config import get_logger, log_event
 from .routers.finance import router as finance_router
 from .routers.homes import router as homes_router
 from .routers.storage import router as storage_router
@@ -17,11 +17,17 @@ from .routers.storage import router as storage_router
 logger = get_logger("main")
 
 
+def _log_skipped_run(message: str) -> None:
+    """Record a skipped scheduled run in api_logs too, so a quiet night is never unexplained."""
+    logger.warning(message)
+    log_event("WARNING", message, logger_name="scheduler", success=False)
+
+
 def _scheduled_ingest():
     try:
         ingest_daily_all()
     except IngestionAlreadyRunning:
-        logger.warning("Scheduled ingestion skipped: another ingestion job is still running.")
+        _log_skipped_run("Scheduled daily ingestion skipped: another ingestion or backfill job is still running.")
         return
     catalog.load()
     cache.load()
@@ -32,7 +38,7 @@ def _scheduled_history_purge():
     try:
         purge_old_history()
     except IngestionAlreadyRunning:
-        logger.warning("Scheduled history purge skipped: an ingestion or backfill job is still running.")
+        _log_skipped_run("Scheduled history purge skipped: an ingestion or backfill job is still running.")
 
 
 @asynccontextmanager
@@ -68,7 +74,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 

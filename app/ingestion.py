@@ -15,7 +15,12 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import dividend_repository, price_repository, yahoo
-from .asset_repository import get_all_assets, get_assets_missing_inception, set_inception_date
+from .asset_repository import (
+    get_all_assets,
+    get_assets_missing_inception,
+    set_currency_if_missing,
+    set_inception_date,
+)
 from .config import (
     BACKFILL_DELAY_SECONDS,
     BACKFILL_JITTER_SECONDS,
@@ -152,6 +157,7 @@ def _store_frame(symbol: str, frame: pd.DataFrame) -> int:
         bars_to_store.append(bar)
     price_repository.upsert_bars(bars_to_store)
     _store_dividends(symbol, frame)
+    _store_currency(symbol, frame)
     removed = price_repository.delete_bars(symbol, spike_dates)
     if removed:
         _log_warning(
@@ -181,6 +187,22 @@ def _store_dividends(symbol: str, frame: pd.DataFrame) -> int:
         _log_warning(symbol, f"Could not store {len(dividends)} dividend(s) for {symbol}: {error}")
         return 0
     return len(dividends)
+
+
+def _store_currency(symbol: str, frame: pd.DataFrame) -> None:
+    """Give a tracked asset that has no currency yet the one Yahoo sent with the download.
+
+    Costs no extra Yahoo request, so every asset gets its currency the first
+    time it is fetched. Never raises, like the dividends.
+    """
+    currency = frame.attrs.get("currency")
+    if not currency:
+        return
+    try:
+        if set_currency_if_missing(symbol, currency):
+            logger.info("Stored the price currency of %s: %s.", symbol, currency)
+    except Exception as error:
+        _log_warning(symbol, f"Could not store the price currency of {symbol}: {error}")
 
 
 def _fetch_and_store(
@@ -478,51 +500,118 @@ def backfill_inception_dates(
 
 
 def ingest_daily_all() -> dict:
-    """Nightly job: fill missing history, repair gaps, fetch new bars, then audit stored history."""
-    with _exclusive_bulk_job("daily ingestion"):
-        assets = get_all_assets()
-        coverage = price_repository.get_history_coverage()
-        gaps_by_symbol = {}
-        for gap in price_repository.get_history_gaps():
-            gaps_by_symbol.setdefault(gap["symbol"], []).append(gap)
+    """Nightly job: fill missing history, repair gaps, fetch new bars, then audit stored history.
 
-        today = date.today()
-        window_start = _window_start(today)
-        results = {}
-        for index, asset in enumerate(assets):
-            symbol = asset["symbol"]
-            try:
-                coverage_entry = coverage.get(symbol)
-                needs_initial_backfill = coverage_entry is None or coverage_entry["count"] == 0
-                if needs_initial_backfill or _is_rotation_night(symbol, today):
-                    rows_written = backfill(symbol)
-                else:
-                    if not _has_full_history(asset, coverage, window_start):
-                        logger.info(
-                            "%s starts later than expected; full-history audit remains scheduled "
-                            "on its rotation.",
-                            symbol,
-                        )
-                    rows_written = 0
-                    for gap in gaps_by_symbol.get(symbol, []):
-                        rows_written += _fetch_and_store(
-                            symbol, start_date=gap["start"], end_date=gap["end"],
-                        )
-                    rows_written += ingest_daily(symbol)
-                results[symbol] = rows_written
-            except Exception as error:
-                results[symbol] = f"ERROR: {error}"
-                logger.error("ingest_daily failed for %s: %s", symbol, error)
-            if index < len(assets) - 1:
-                _throttle(INGEST_DELAY_SECONDS, INGEST_JITTER_SECONDS)
-        logger.info("ingest_daily_all finished: %d assets", len(assets))
-        audit_and_repair_history()
+    Every run, scheduled or manual, writes a start row and a summary row to
+    `api_logs` (an ERROR row instead of the summary when it fails), so a start
+    without a summary means the run died.
+    """
+    with _exclusive_bulk_job("daily ingestion"):
+        started = time.perf_counter()
+        log_event("INFO", "Daily ingestion started.", logger_name="ingestion", success=True)
+        try:
+            results = _ingest_every_symbol()
+            audit = audit_and_repair_history()
+        except Exception as error:
+            error_text = f"{type(error).__name__}: {error}"
+            log_event(
+                "ERROR",
+                f"Daily ingestion failed after {_minutes_since(started)}: {error_text}",
+                logger_name="ingestion",
+                duration_ms=_milliseconds_since(started),
+                success=False,
+                exception=error_text,
+            )
+            raise
+        _log_ingestion_summary(results, audit, started)
         try:
             removed = delete_old_logs()
             logger.info("Deleted %d api_logs rows older than %d days.", removed, LOG_RETENTION_DAYS)
         except Exception as error:
             logger.error("Could not delete old api_logs rows: %s", error)
         return results
+
+
+def _milliseconds_since(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
+
+
+def _minutes_since(started: float) -> str:
+    return f"{(time.perf_counter() - started) / 60:.1f} minutes"
+
+
+def _log_ingestion_summary(results: dict, audit: dict, started: float) -> None:
+    """One api_logs row per run: symbols, rows written, failures and the history audit outcome."""
+    failed = sorted(symbol for symbol, outcome in results.items() if not isinstance(outcome, int))
+    rows_written = sum(outcome for outcome in results.values() if isinstance(outcome, int))
+    failures = f"{len(failed)} failed ({', '.join(failed)})" if failed else "0 failed"
+    message = (
+        f"Daily ingestion finished in {_minutes_since(started)}: {len(results)} symbols, "
+        f"{rows_written} rows written, {failures}; history audit repaired {audit['repaired']}, "
+        f"{audit['unresolved']} unresolved, {audit['deferred']} deferred."
+    )
+    logger.info(message)
+    log_event(
+        "WARNING" if failed else "INFO",
+        message,
+        logger_name="ingestion",
+        duration_ms=_milliseconds_since(started),
+        rows_written=rows_written,
+        success=not failed,
+    )
+
+
+def _ingest_every_symbol() -> dict:
+    """Bring every stored symbol up to date: rows written per symbol, or "ERROR: ..." when it failed.
+
+    Covers the tracked assets plus symbols stored without being tracked (added via
+    /finance/admin/backfill-symbol), so those do not freeze at their first download.
+    """
+    assets = get_all_assets()
+    coverage = price_repository.get_history_coverage()
+    tracked_symbols = {asset["symbol"] for asset in assets}
+    untracked = [
+        {"symbol": symbol, "inception_date": None}
+        for symbol in sorted(coverage)
+        if symbol not in tracked_symbols
+    ]
+    if untracked:
+        logger.info("Also updating %d stored symbols that are not tracked assets.", len(untracked))
+    gaps_by_symbol = {}
+    for gap in price_repository.get_history_gaps():
+        gaps_by_symbol.setdefault(gap["symbol"], []).append(gap)
+
+    today = date.today()
+    window_start = _window_start(today)
+    symbols_to_update = assets + untracked
+    results = {}
+    for index, asset in enumerate(symbols_to_update):
+        symbol = asset["symbol"]
+        try:
+            coverage_entry = coverage.get(symbol)
+            needs_initial_backfill = coverage_entry is None or coverage_entry["count"] == 0
+            if needs_initial_backfill or _is_rotation_night(symbol, today):
+                rows_written = backfill(symbol)
+            else:
+                if not _has_full_history(asset, coverage, window_start):
+                    logger.info(
+                        "%s starts later than expected; full-history audit remains scheduled "
+                        "on its rotation.",
+                        symbol,
+                    )
+                rows_written = 0
+                for gap in gaps_by_symbol.get(symbol, []):
+                    rows_written += _fetch_and_store(
+                        symbol, start_date=gap["start"], end_date=gap["end"],
+                    )
+                rows_written += ingest_daily(symbol)
+            results[symbol] = rows_written
+        except Exception as error:
+            results[symbol] = f"ERROR: {error}"
+            logger.error("ingest_daily failed for %s: %s", symbol, error)
+        if index < len(symbols_to_update) - 1:
+            _throttle(INGEST_DELAY_SECONDS, INGEST_JITTER_SECONDS)
+    return results
 
 
 # ---------------------------------------------------------------------------

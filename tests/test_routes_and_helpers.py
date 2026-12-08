@@ -94,7 +94,7 @@ def test_every_admin_route_requires_the_key():
 def client_with_catalog(monkeypatch):
     catalog._build_from([
         {"symbol": "EURUSD=X", "name": "Euro / US Dollar", "asset_type": "fx",
-         "properties": {"display": "EUR/USD"}, "inception_date": None},
+         "properties": {"display": "EUR/USD", "currency": "USD"}, "inception_date": None},
     ])
     app.dependency_overrides[get_db] = lambda: FakeSession()
     yield TestClient(app)
@@ -107,7 +107,8 @@ def test_old_and_new_fx_history_paths_answer_the_same(client_with_catalog):
     old = client_with_catalog.get("/finance/fx/history/eurusd")
     assert new.status_code == old.status_code == 200
     assert new.json() == old.json() == {
-        "symbol": "EURUSD=X", "display": "EUR/USD", "name": "Euro / US Dollar", "count": 0, "history": [],
+        "symbol": "EURUSD=X", "display": "EUR/USD", "name": "Euro / US Dollar", "currency": "USD",
+        "count": 0, "history": [],
     }
 
 
@@ -168,6 +169,7 @@ def test_check_symbol_takes_name_and_type_from_chart_when_info_is_blocked(monkey
         "longName": "Apple Inc.",
         "shortName": "Apple Inc.",
         "instrumentType": "EQUITY",
+        "currency": "USD",
         "firstTradeDate": pd.Timestamp("1980-12-12 09:30:00", tz="America/New_York"),
     }
     monkeypatch.setattr(yahoo.yf, "Ticker", lambda symbol: InfoBlockedTicker(metadata))
@@ -180,6 +182,7 @@ def test_check_symbol_takes_name_and_type_from_chart_when_info_is_blocked(monkey
     assert check["confirmed_by"] == ["yf.download"]
     assert check["name"] == "Apple Inc."
     assert check["suggested_type"] == "stock"
+    assert check["currency"] == "USD"
     assert str(check["inception_date"]) == "1980-12-12"
     assert check["latest_close"] == 139.06
 

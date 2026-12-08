@@ -75,7 +75,9 @@ def download(
     """Daily split- and dividend-adjusted bars for a `period` (e.g. "10y") or for [start, end).
 
     Returns an empty frame when Yahoo has no prices for the request. Any other
-    failure (network, unknown symbol, adjustment error) raises.
+    failure (network, unknown symbol, adjustment error) raises. The prices'
+    currency, as Yahoo names it ("USD", "GBp" for pence, ...), is in
+    `frame.attrs["currency"]` (None when Yahoo did not say).
     """
     if period is not None:
         history_range = {"period": period}
@@ -85,12 +87,29 @@ def download(
         raise ValueError("Provide either a history period or a start/end date range.")
 
     def request():
+        ticker = yf.Ticker(symbol)
         try:
-            return yf.Ticker(symbol).history(interval="1d", auto_adjust=True, **history_range)
+            frame = ticker.history(interval="1d", auto_adjust=True, **history_range)
         except YFPricesMissingError:
             return pd.DataFrame()
+        frame.attrs["currency"] = _history_currency(ticker)
+        return frame
 
     return with_rate_limit_retry(request, symbol, retry_base)
+
+
+def _history_currency(ticker) -> str | None:
+    """The price currency from the metadata of the ticker's last history download, or None.
+
+    The metadata comes with the price download, so reading it costs no extra request.
+    """
+    try:
+        metadata = ticker.get_history_metadata()
+    except Exception:
+        return None
+    if not isinstance(metadata, Mapping):
+        return None
+    return metadata.get("currency") or None
 
 
 def _info_is_meaningful(info) -> bool:
@@ -122,7 +141,7 @@ def inception_from_info(info) -> date | None:
 
 
 def fetch_chart_details(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECONDS) -> dict | None:
-    """Name, Yahoo quote type and first-trade date from Yahoo's chart endpoint, or None.
+    """Name, Yahoo quote type, price currency and first-trade date from Yahoo's chart endpoint, or None.
 
     The chart endpoint is the one that serves price history. Yahoo often refuses
     the `info` (quoteSummary) endpoint from cloud hosts such as Render while the
@@ -140,8 +159,9 @@ def fetch_chart_details(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECOND
     # Read only the base keys: touching the lazy "tradingPeriods" key triggers an extra intraday request.
     name = metadata.get("longName") or metadata.get("shortName")
     quote_type = metadata.get("instrumentType")
+    currency = metadata.get("currency")
     first_trade = metadata.get("firstTradeDate")
-    if name is None and quote_type is None and first_trade is None:
+    if name is None and quote_type is None and currency is None and first_trade is None:
         return None
 
     inception_date = None
@@ -152,7 +172,7 @@ def fetch_chart_details(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECOND
             inception_date = datetime.fromtimestamp(float(first_trade), tz=timezone.utc).date()
         except (TypeError, ValueError, OSError, OverflowError):
             inception_date = None
-    return {"name": name, "quote_type": quote_type, "inception_date": inception_date}
+    return {"name": name, "quote_type": quote_type, "currency": currency, "inception_date": inception_date}
 
 
 def fetch_inception_date(symbol: str, retry_base: float = YAHOO_RETRY_BASE_SECONDS) -> date | None:
@@ -207,10 +227,12 @@ def check_symbol(symbol: str) -> dict:
 
     name = None
     quote_type = None
+    currency = None
     inception_date = None
     if info:
         name = info.get("longName") or info.get("shortName")
         quote_type = info.get("quoteType")
+        currency = info.get("currency")
         inception_date = inception_from_info(info)
     elif exists:
         logger.warning(
@@ -218,11 +240,12 @@ def check_symbol(symbol: str) -> dict:
             symbol, info_error or "empty payload",
         )
 
-    if exists and (name is None or quote_type is None or inception_date is None):
+    if exists and (name is None or quote_type is None or currency is None or inception_date is None):
         chart_details = fetch_chart_details(symbol)
         if chart_details:
             name = name or chart_details["name"]
             quote_type = quote_type or chart_details["quote_type"]
+            currency = currency or chart_details["currency"]
             inception_date = inception_date or chart_details["inception_date"]
 
     latest_close = None
@@ -250,6 +273,7 @@ def check_symbol(symbol: str) -> dict:
         "confirmed_by":   sources,
         "name":           name,
         "suggested_type": QUOTE_TYPE_TO_ASSET.get(quote_type) if quote_type else None,
+        "currency":       currency,
         "inception_date": inception_date,
         "latest_close":   latest_close,
         "note":           note,

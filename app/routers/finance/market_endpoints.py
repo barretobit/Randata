@@ -16,6 +16,7 @@ from ... import catalog, price_repository
 from ...db import get_db
 from ...price_repository import price_bar_to_dict
 from . import examples
+from .responses import CURRENCY_NOTE, NEWEST_BAR_NOTE
 
 router = APIRouter()
 
@@ -36,26 +37,32 @@ def _find_by_lowercase(asset_type: str) -> Callable[[str], dict | None]:
 
 
 FX = AssetClass(
-    "fx", "FX pair", lambda pair: catalog.get_symbol(f"{pair.upper()}=X"), ("symbol", "display", "name"),
+    "fx", "FX pair", lambda pair: catalog.get_symbol(f"{pair.upper()}=X"),
+    ("symbol", "display", "name", "currency"),
 )
 INDEXES = AssetClass(
-    "index", "Index", lambda code: catalog.get_symbol(f"^{code.upper()}"), ("symbol", "name", "region"),
+    "index", "Index", lambda code: catalog.get_symbol(f"^{code.upper()}"),
+    ("symbol", "name", "region", "currency"),
 )
 METALS = AssetClass(
-    "metal", "Precious metal", _find_by_lowercase("metal"), ("symbol", "display", "name", "unit"),
+    "metal", "Precious metal", _find_by_lowercase("metal"), ("symbol", "display", "name", "unit", "currency"),
 )
-STOCKS = AssetClass("stock", "Stock", _find_by_lowercase("stock"), ("symbol", "name"))
-ETFS = AssetClass("etf", "ETF", _find_by_lowercase("etf"), ("symbol", "name"))
-CRYPTO = AssetClass("crypto", "Cryptocurrency", _find_by_lowercase("crypto"), ("symbol", "display", "name"))
+STOCKS = AssetClass("stock", "Stock", _find_by_lowercase("stock"), ("symbol", "name", "currency"))
+ETFS = AssetClass("etf", "ETF", _find_by_lowercase("etf"), ("symbol", "name", "currency"))
+CRYPTO = AssetClass(
+    "crypto", "Cryptocurrency", _find_by_lowercase("crypto"), ("symbol", "display", "name", "currency"),
+)
 
 
 def _describe(asset_class: AssetClass, asset: dict) -> dict:
     values = {
-        "symbol":  asset["symbol"],
-        "display": asset.get("display", asset["symbol"]),
-        "name":    asset["name"],
-        "region":  asset.get("region"),
-        "unit":    asset.get("unit"),
+        "symbol":   asset["symbol"],
+        "display":  asset.get("display", asset["symbol"]),
+        "name":     asset["name"],
+        "region":   asset.get("region"),
+        "unit":     asset.get("unit"),
+        # Yahoo's currency code; "GBp" is pence. None until the asset's first download.
+        "currency": asset.get("currency"),
     }
     return {field: values[field] for field in asset_class.fields}
 
@@ -95,10 +102,15 @@ def history_one(asset_class: AssetClass, code: str, session: Session) -> dict:
     }
 
 
-_HISTORY_DESCRIPTION = (
-    "All stored daily bars (oldest first) for a single {}. "
-    "With a fresh backfill this covers roughly the configured history window."
-)
+def _latest_description(text: str) -> str:
+    return f"{text}\n\n{CURRENCY_NOTE}\n\n{NEWEST_BAR_NOTE}"
+
+
+def _history_description(asset_kind: str) -> str:
+    return _latest_description(
+        f"All stored daily bars (oldest first) for a single {asset_kind}. "
+        "With a fresh backfill this covers roughly the configured history window."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +120,7 @@ _HISTORY_DESCRIPTION = (
 @router.get(
     "/fx/rates",
     summary="Latest rate for all FX pairs",
-    description="Returns the most recent daily bar for every tracked FX pair, in order.",
+    description=_latest_description("Returns the most recent daily bar for every tracked FX pair, in order."),
     responses=examples.GET_ALL_FX_RATES,
 )
 def get_all_fx_rates(session: Session = Depends(get_db)):
@@ -118,7 +130,7 @@ def get_all_fx_rates(session: Session = Depends(get_db)):
 @router.get(
     "/fx/rates/{pair}",
     summary="Latest rate for one FX pair",
-    description=(
+    description=_latest_description(
         "Latest daily bar for a single pair. The pair code is given **without** the currency "
         "notation and is case-insensitive; `=X` is appended automatically."
     ),
@@ -134,14 +146,14 @@ def get_fx_rate(
 @router.get(
     "/fx/rates/{pair}/history",
     summary="Full history for one FX pair",
-    description=_HISTORY_DESCRIPTION.format("FX pair"),
+    description=_history_description("FX pair"),
     responses=examples.GET_FX_HISTORY,
 )
 @router.get(
     "/fx/history/{pair}",
     summary="Full history for one FX pair (deprecated path)",
     description=(
-        _HISTORY_DESCRIPTION.format("FX pair")
+        _history_description("FX pair")
         + "\n\nDeprecated: use `/finance/fx/rates/{pair}/history`, which matches the other asset classes."
     ),
     responses=examples.GET_FX_HISTORY,
@@ -161,7 +173,7 @@ def get_fx_history(
 @router.get(
     "/indexes",
     summary="Latest value for all indexes",
-    description="Returns the most recent daily bar for every tracked stock index, in order.",
+    description=_latest_description("Returns the most recent daily bar for every tracked stock index, in order."),
     responses=examples.GET_ALL_INDEXES,
 )
 def get_all_indexes(session: Session = Depends(get_db)):
@@ -171,7 +183,7 @@ def get_all_indexes(session: Session = Depends(get_db)):
 @router.get(
     "/indexes/{symbol}",
     summary="Latest value for one index",
-    description=(
+    description=_latest_description(
         "Latest daily bar for a single index. Provide the symbol **without** the `^` prefix "
         "(added automatically), case-insensitive."
     ),
@@ -187,7 +199,7 @@ def get_index(
 @router.get(
     "/indexes/{symbol}/history",
     summary="Full history for one index",
-    description=_HISTORY_DESCRIPTION.format("index"),
+    description=_history_description("index"),
     responses=examples.GET_INDEX_HISTORY,
 )
 def get_index_history(
@@ -207,7 +219,7 @@ _METAL_NAME = "Metal name: gold, silver, copper, platinum or palladium."
 @router.get(
     "/metals",
     summary="Latest price for all precious metals",
-    description="Returns the most recent daily bar for every tracked metal (gold, silver, copper, platinum, palladium).",
+    description=_latest_description("Returns the most recent daily bar for every tracked metal (gold, silver, copper, platinum, palladium)."),
     responses=examples.GET_ALL_METALS,
 )
 def get_all_metals(session: Session = Depends(get_db)):
@@ -217,7 +229,7 @@ def get_all_metals(session: Session = Depends(get_db)):
 @router.get(
     "/metals/{metal}",
     summary="Latest price for one precious metal",
-    description=(
+    description=_latest_description(
         "Latest daily bar for a single precious metal, addressed by short name "
         "(`gold`, `silver`, `copper`, `platinum`, `palladium`), case-insensitive."
     ),
@@ -233,7 +245,7 @@ def get_metal(
 @router.get(
     "/metals/{metal}/history",
     summary="Full history for one precious metal",
-    description=_HISTORY_DESCRIPTION.format("precious metal"),
+    description=_history_description("precious metal"),
     responses=examples.GET_METAL_HISTORY,
 )
 def get_metal_history(
@@ -250,7 +262,7 @@ def get_metal_history(
 @router.get(
     "/stocks",
     summary="Latest price for all stocks",
-    description="Returns the most recent daily bar for every tracked stock.",
+    description=_latest_description("Returns the most recent daily bar for every tracked stock."),
     responses=examples.GET_ALL_STOCKS,
 )
 def get_all_stocks(session: Session = Depends(get_db)):
@@ -260,7 +272,7 @@ def get_all_stocks(session: Session = Depends(get_db)):
 @router.get(
     "/stocks/{symbol}",
     summary="Latest price for one stock",
-    description="Latest daily bar for a single stock, addressed by ticker symbol (e.g. `NVDA`, `AAPL`).",
+    description=_latest_description("Latest daily bar for a single stock, addressed by ticker symbol (e.g. `NVDA`, `AAPL`)."),
     responses=examples.GET_STOCK,
 )
 def get_stock(
@@ -273,7 +285,7 @@ def get_stock(
 @router.get(
     "/stocks/{symbol}/history",
     summary="Full history for one stock",
-    description="All stored daily bars (oldest first) for a single stock.",
+    description=_history_description("stock"),
     responses=examples.GET_STOCK_HISTORY,
 )
 def get_stock_history(
@@ -290,7 +302,7 @@ def get_stock_history(
 @router.get(
     "/etfs",
     summary="Latest price for all ETFs",
-    description="Returns the most recent daily bar for every tracked ETF.",
+    description=_latest_description("Returns the most recent daily bar for every tracked ETF."),
     responses=examples.GET_ALL_ETFS,
 )
 def get_all_etfs(session: Session = Depends(get_db)):
@@ -300,7 +312,7 @@ def get_all_etfs(session: Session = Depends(get_db)):
 @router.get(
     "/etfs/{symbol}",
     summary="Latest price for one ETF",
-    description="Latest daily bar for a single ETF, addressed by ticker symbol (e.g. `VOO`, `QQQ`).",
+    description=_latest_description("Latest daily bar for a single ETF, addressed by ticker symbol (e.g. `VOO`, `QQQ`)."),
     responses=examples.GET_ETF,
 )
 def get_etf(
@@ -313,7 +325,7 @@ def get_etf(
 @router.get(
     "/etfs/{symbol}/history",
     summary="Full history for one ETF",
-    description="All stored daily bars (oldest first) for a single ETF.",
+    description=_history_description("ETF"),
     responses=examples.GET_ETF_HISTORY,
 )
 def get_etf_history(
@@ -330,7 +342,7 @@ def get_etf_history(
 @router.get(
     "/crypto",
     summary="Latest price for all cryptocurrencies",
-    description="Returns the most recent daily bar for every tracked cryptocurrency.",
+    description=_latest_description("Returns the most recent daily bar for every tracked cryptocurrency."),
     responses=examples.GET_ALL_CRYPTO,
 )
 def get_all_crypto(session: Session = Depends(get_db)):
@@ -340,7 +352,7 @@ def get_all_crypto(session: Session = Depends(get_db)):
 @router.get(
     "/crypto/{symbol}",
     summary="Latest price for one cryptocurrency",
-    description="Latest daily bar for a single cryptocurrency, addressed by ticker (e.g. `BTC-USD`, `ETH-USD`).",
+    description=_latest_description("Latest daily bar for a single cryptocurrency, addressed by ticker (e.g. `BTC-USD`, `ETH-USD`)."),
     responses=examples.GET_CRYPTO,
 )
 def get_crypto(
@@ -353,7 +365,7 @@ def get_crypto(
 @router.get(
     "/crypto/{symbol}/history",
     summary="Full history for one cryptocurrency",
-    description="All stored daily bars (oldest first) for a single cryptocurrency.",
+    description=_history_description("cryptocurrency"),
     responses=examples.GET_CRYPTO_HISTORY,
 )
 def get_crypto_history(

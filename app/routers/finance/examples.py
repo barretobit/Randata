@@ -7,10 +7,10 @@ named after the endpoint function that uses it.
 from .responses import example_response
 
 GET_ALL_FX_RATES = example_response([
-    {"symbol": "EURUSD=X", "display": "EURUSD", "name": "Euro / US Dollar",
+    {"symbol": "EURUSD=X", "display": "EURUSD", "name": "Euro / US Dollar", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 1.162791, "high": 1.163873,
                 "low": 1.160000, "close": 1.161710, "volume": 0}},
-    {"symbol": "GBPUSD=X", "display": "GBPUSD", "name": "British Pound / US Dollar",
+    {"symbol": "GBPUSD=X", "display": "GBPUSD", "name": "British Pound / US Dollar", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 1.354224, "high": 1.355326,
                 "low": 1.352265, "close": 1.354536, "volume": 0}},
 ])
@@ -19,6 +19,7 @@ GET_FX_RATE = example_response({
     "symbol": "EURUSD=X",
     "display": "EURUSD",
     "name": "Euro / US Dollar",
+    "currency": "USD",
     "latest": {"date": "2026-09-08", "open": 1.162791, "high": 1.163873,
                "low": 1.160000, "close": 1.161710, "volume": 0},
 })
@@ -27,6 +28,7 @@ GET_FX_HISTORY = example_response({
     "symbol": "EURUSD=X",
     "display": "EURUSD",
     "name": "Euro / US Dollar",
+    "currency": "USD",
     "count": 1300,
     "history": [
         {"date": "2021-09-09", "open": 1.1810, "high": 1.1840, "low": 1.1800, "close": 1.1825, "volume": 0},
@@ -35,10 +37,10 @@ GET_FX_HISTORY = example_response({
 })
 
 GET_ALL_INDEXES = example_response([
-    {"symbol": "^GSPC", "name": "S&P 500", "region": "US",
+    {"symbol": "^GSPC", "name": "S&P 500", "region": "US", "currency": "USD",
      "latest": {"date": "2026-09-04", "open": 7750.190, "high": 7750.190,
                 "low": 7706.120, "close": 7718.600, "volume": 4103570000}},
-    {"symbol": "^N225", "name": "Nikkei 225", "region": "JP",
+    {"symbol": "^N225", "name": "Nikkei 225", "region": "JP", "currency": "JPY",
      "latest": {"date": "2026-09-08", "open": 65843.688, "high": 66791.844,
                 "low": 65269.328, "close": 65269.328, "volume": 0}},
 ])
@@ -47,6 +49,7 @@ GET_INDEX = example_response({
     "symbol": "^GSPC",
     "name": "S&P 500",
     "region": "US",
+    "currency": "USD",
     "latest": {"date": "2026-09-04", "open": 7750.190, "high": 7750.190,
                "low": 7706.120, "close": 7718.600, "volume": 4103570000},
 })
@@ -55,6 +58,7 @@ GET_INDEX_HISTORY = example_response({
     "symbol": "^GSPC",
     "name": "S&P 500",
     "region": "US",
+    "currency": "USD",
     "count": 1255,
     "history": [
         {"date": "2021-09-09", "open": 4500.0, "high": 4520.0, "low": 4495.0, "close": 4512.5, "volume": 3900000000},
@@ -63,10 +67,10 @@ GET_INDEX_HISTORY = example_response({
 })
 
 GET_ALL_METALS = example_response([
-    {"symbol": "GC=F", "display": "XAU", "name": "Gold", "unit": "USD per troy ounce",
+    {"symbol": "GC=F", "display": "XAU", "name": "Gold", "unit": "USD per troy ounce", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 4466.5, "high": 4488.8,
                 "low": 4426.2, "close": 4443.5, "volume": 127903}},
-    {"symbol": "SI=F", "display": "XAG", "name": "Silver", "unit": "USD per troy ounce",
+    {"symbol": "SI=F", "display": "XAG", "name": "Silver", "unit": "USD per troy ounce", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 66.735, "high": 67.835,
                 "low": 66.025, "close": 66.735, "volume": 27451}},
 ])
@@ -76,6 +80,7 @@ GET_METAL = example_response({
     "display": "XAU",
     "name": "Gold",
     "unit": "USD per troy ounce",
+    "currency": "USD",
     "latest": {"date": "2026-09-08", "open": 4466.5, "high": 4488.8,
                "low": 4426.2, "close": 4443.5, "volume": 127903},
 })
@@ -85,6 +90,7 @@ GET_METAL_HISTORY = example_response({
     "display": "XAU",
     "name": "Gold",
     "unit": "USD per troy ounce",
+    "currency": "USD",
     "count": 1257,
     "history": [
         {"date": "2021-09-09", "open": 1790.0, "high": 1805.0, "low": 1785.5, "close": 1794.2, "volume": 120000},
@@ -93,10 +99,10 @@ GET_METAL_HISTORY = example_response({
 })
 
 GET_ALL_STOCKS = example_response([
-    {"symbol": "NVDA", "name": "NVIDIA",
+    {"symbol": "NVDA", "name": "NVIDIA", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 220.0, "high": 225.0,
                 "low": 218.0, "close": 223.67, "volume": 50000000}},
-    {"symbol": "AAPL", "name": "Apple",
+    {"symbol": "AAPL", "name": "Apple", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 313.0, "high": 316.0,
                 "low": 312.0, "close": 315.34, "volume": 30000000}},
 ])
@@ -104,6 +110,7 @@ GET_ALL_STOCKS = example_response([
 GET_STOCK = example_response({
     "symbol": "NVDA",
     "name": "NVIDIA",
+    "currency": "USD",
     "latest": {"date": "2026-09-08", "open": 220.0, "high": 225.0,
                "low": 218.0, "close": 223.67, "volume": 50000000},
 })
@@ -111,6 +118,7 @@ GET_STOCK = example_response({
 GET_STOCK_HISTORY = example_response({
     "symbol": "NVDA",
     "name": "NVIDIA",
+    "currency": "USD",
     "count": 1257,
     "history": [
         {"date": "2021-09-09", "open": 220.0, "high": 225.0, "low": 218.0, "close": 222.5, "volume": 40000000},
@@ -119,10 +127,10 @@ GET_STOCK_HISTORY = example_response({
 })
 
 GET_ALL_ETFS = example_response([
-    {"symbol": "VOO", "name": "Vanguard S&P 500 ETF",
+    {"symbol": "VOO", "name": "Vanguard S&P 500 ETF", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 585.0, "high": 590.0,
                 "low": 582.0, "close": 588.9, "volume": 4000000}},
-    {"symbol": "QQQ", "name": "Invesco Nasdaq-100 ETF",
+    {"symbol": "QQQ", "name": "Invesco Nasdaq-100 ETF", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 560.0, "high": 565.0,
                 "low": 557.0, "close": 563.4, "volume": 40000000}},
 ])
@@ -130,6 +138,7 @@ GET_ALL_ETFS = example_response([
 GET_ETF = example_response({
     "symbol": "VOO",
     "name": "Vanguard S&P 500 ETF",
+    "currency": "USD",
     "latest": {"date": "2026-09-08", "open": 585.0, "high": 590.0,
                "low": 582.0, "close": 588.9, "volume": 4000000},
 })
@@ -137,6 +146,7 @@ GET_ETF = example_response({
 GET_ETF_HISTORY = example_response({
     "symbol": "VOO",
     "name": "Vanguard S&P 500 ETF",
+    "currency": "USD",
     "count": 1257,
     "history": [
         {"date": "2021-09-09", "open": 400.0, "high": 405.0, "low": 398.0, "close": 402.5, "volume": 3000000},
@@ -145,10 +155,10 @@ GET_ETF_HISTORY = example_response({
 })
 
 GET_ALL_CRYPTO = example_response([
-    {"symbol": "BTC-USD", "display": "BTC", "name": "Bitcoin",
+    {"symbol": "BTC-USD", "display": "BTC", "name": "Bitcoin", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 110000.0, "high": 112000.0,
                 "low": 109000.0, "close": 111500.0, "volume": 30000000000}},
-    {"symbol": "ETH-USD", "display": "ETH", "name": "Ethereum",
+    {"symbol": "ETH-USD", "display": "ETH", "name": "Ethereum", "currency": "USD",
      "latest": {"date": "2026-09-08", "open": 4200.0, "high": 4300.0,
                 "low": 4150.0, "close": 4250.0, "volume": 15000000000}},
 ])
@@ -157,6 +167,7 @@ GET_CRYPTO = example_response({
     "symbol": "BTC-USD",
     "display": "BTC",
     "name": "Bitcoin",
+    "currency": "USD",
     "latest": {"date": "2026-09-08", "open": 110000.0, "high": 112000.0,
                "low": 109000.0, "close": 111500.0, "volume": 30000000000},
 })
@@ -165,6 +176,7 @@ GET_CRYPTO_HISTORY = example_response({
     "symbol": "BTC-USD",
     "display": "BTC",
     "name": "Bitcoin",
+    "currency": "USD",
     "count": 1257,
     "history": [
         {"date": "2021-09-09", "open": 46000.0, "high": 47000.0, "low": 45500.0, "close": 46500.0, "volume": 25000000000},
@@ -203,12 +215,12 @@ GET_LAST_UPDATED = example_response([
 ])
 
 LIST_ASSETS = example_response({
-    "fx_pairs": [{"symbol": "EURUSD=X", "display": "EURUSD", "name": "Euro / US Dollar"}],
-    "indexes": [{"symbol": "^GSPC", "name": "S&P 500", "region": "US"}],
-    "precious_metals": [{"symbol": "GC=F", "display": "XAU", "name": "Gold", "unit": "USD per troy ounce"}],
-    "stocks": [{"symbol": "NVDA", "name": "NVIDIA"}],
-    "etfs": [{"symbol": "VOO", "name": "Vanguard S&P 500 ETF"}],
-    "crypto": [{"symbol": "BTC-USD", "display": "BTC", "name": "Bitcoin"}],
+    "fx_pairs": [{"symbol": "EURUSD=X", "display": "EURUSD", "name": "Euro / US Dollar", "currency": "USD"}],
+    "indexes": [{"symbol": "^GSPC", "name": "S&P 500", "region": "US", "currency": "USD"}],
+    "precious_metals": [{"symbol": "GC=F", "display": "XAU", "name": "Gold", "unit": "USD per troy ounce", "currency": "USD"}],
+    "stocks": [{"symbol": "NVDA", "name": "NVIDIA", "currency": "USD"}, {"symbol": "GSK.L", "name": "GSK", "currency": "GBp"}],
+    "etfs": [{"symbol": "VOO", "name": "Vanguard S&P 500 ETF", "currency": "USD"}],
+    "crypto": [{"symbol": "BTC-USD", "display": "BTC", "name": "Bitcoin", "currency": "USD"}],
 })
 
 RUN_BACKFILL_SYMBOL = example_response({
@@ -222,7 +234,7 @@ RUN_BACKFILL_SYMBOL = example_response({
 LIST_TRACKED_ASSETS = example_response({
     "assets": [
         {"symbol": "EURUSD=X", "name": "Euro / US Dollar", "asset_type": "fx",
-         "properties": {"display": "EUR/USD"}},
+         "properties": {"display": "EUR/USD", "currency": "USD"}},
     ],
 })
 
@@ -232,6 +244,7 @@ CHECK_ASSET_SYMBOL = example_response({
     "confirmed_by": ["yf.Ticker.info", "yf.download"],
     "name": "Litecoin",
     "suggested_type": "crypto",
+    "currency": "USD",
     "latest_close": 103.2,
     "note": None,
 })
@@ -240,12 +253,12 @@ ADD_TRACKED_ASSET = example_response({
     "symbol": "LTC-USD",
     "name": "Litecoin",
     "asset_type": "crypto",
-    "properties": {},
+    "properties": {"currency": "USD"},
 }, description="The stored asset row")
 
 ONBOARD_ASSET = example_response({
     "status": "done",
-    "asset": {"symbol": "LTC-USD", "name": "Litecoin", "asset_type": "crypto", "properties": {}},
+    "asset": {"symbol": "LTC-USD", "name": "Litecoin", "asset_type": "crypto", "properties": {"currency": "USD"}},
     "rows_written": 1250,
     "latest": {"date": "2026-09-08", "open": 102.5, "high": 104.0,
                "low": 101.8, "close": 103.2, "volume": 50000},
@@ -255,7 +268,7 @@ UPDATE_TRACKED_ASSET = example_response({
     "symbol": "^KS11",
     "name": "KOSPI Composite Index",
     "asset_type": "index",
-    "properties": {"region": "KR"},
+    "properties": {"region": "KR", "currency": "KRW"},
     "inception_date": "1996-12-11",
 }, description="The asset row after the change")
 
@@ -355,13 +368,14 @@ GET_LOGS = example_response({
     "logs": [
         {
             "id": 1,
-            "recorded_at": "2026-09-08T23:00:12",
+            "recorded_at": "2026-09-08 21:41:12",
             "logger": "ingestion",
             "level": "INFO",
-            "message": "Fetched ^GSPC (period=5d)",
-            "symbol": "^GSPC",
-            "duration_ms": 1234,
-            "rows_written": 5,
+            "message": "Daily ingestion finished in 11.2 minutes: 262 symbols, 23514 rows written, "
+                       "0 failed; history audit repaired 2, 1 unresolved, 0 deferred.",
+            "symbol": None,
+            "duration_ms": 672000,
+            "rows_written": 23514,
             "success": True,
             "exception": None,
         },

@@ -120,6 +120,26 @@ def update_asset(symbol, name=None, property_changes=None, session=None) -> dict
     return asset
 
 
+def set_currency_if_missing(symbol, currency, session=None) -> bool:
+    """Store a tracked asset's price currency in its properties, unless it already has one.
+
+    Returns True when the asset gained a currency. An asset whose currency was
+    set by hand keeps it; untracked symbols are left alone.
+    """
+    with session_scope(session) as active_session:
+        result = active_session.execute(
+            text(
+                "UPDATE assets "
+                "SET properties = JSON_SET(COALESCE(properties, JSON_OBJECT()), '$.currency', :currency) "
+                "WHERE symbol = :symbol "
+                "AND JSON_EXTRACT(COALESCE(properties, JSON_OBJECT()), '$.currency') IS NULL"
+            ),
+            {"symbol": symbol, "currency": currency},
+        )
+        active_session.commit()
+        return result.rowcount > 0
+
+
 def set_inception_date(symbol, inception_date, session=None) -> None:
     """Persist an asset's inception (first-trade) date. No-op if it is already set."""
     with session_scope(session) as active_session:

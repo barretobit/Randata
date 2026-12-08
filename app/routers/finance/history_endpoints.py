@@ -13,7 +13,7 @@ from ...db import get_db
 from ...logging_config import LOG_RETENTION_DAYS, get_logger, get_recent_logs
 from ...price_repository import price_bar_to_dict
 from . import examples
-from .responses import cached_json_response, compressed_document
+from .responses import CURRENCY_NOTE, NEWEST_BAR_NOTE, cached_json_response, compressed_document
 
 router = APIRouter()
 logger = get_logger("history")
@@ -265,7 +265,10 @@ def get_last_updated(session: Session = Depends(get_db)):
 @router.get(
     "/assets",
     summary="List all tracked assets",
-    description="Returns the full catalogue of tracked symbols grouped by asset class, with metadata (display code, region, unit).",
+    description=(
+        "Returns the full catalogue of tracked symbols grouped by asset class, with metadata "
+        "(display code, region, unit, price currency).\n\n" + CURRENCY_NOTE
+    ),
     responses=examples.LIST_ASSETS,
 )
 def list_assets():
@@ -278,7 +281,11 @@ def list_assets():
     description=(
         f"Returns every structured log event in the `api_logs` table (the last {LOG_RETENTION_DAYS} days; "
         "older rows are deleted nightly), sorted most-recent-first. Public: useful for checking that the "
-        "nightly ingestion ran and which bars were skipped or repaired."
+        "nightly ingestion ran and which bars were skipped or repaired.\n\n"
+        "Every ingestion run writes a `Daily ingestion started.` row, then a `Daily ingestion finished ...` "
+        "summary row (symbols, rows written, failed symbols, history audit outcome) or an ERROR row if it "
+        "failed. A start without either means the process stopped mid-run; a skipped scheduled run leaves "
+        "a WARNING row from the `scheduler` logger."
     ),
     responses=examples.GET_LOGS,
 )
@@ -288,11 +295,11 @@ def get_all_logs(session: Session = Depends(get_db)):
 
 
 def _with_catalogue_details(result: dict, symbol: str) -> dict:
-    """Add name, display, region and unit from the catalogue when the symbol is tracked."""
+    """Add name, display, region, unit and currency from the catalogue when the symbol is tracked."""
     entry = catalog.get_symbol(symbol)
     if entry:
         result["name"] = entry.get("name")
-        for field in ("display", "region", "unit"):
+        for field in ("display", "region", "unit", "currency"):
             if field in entry:
                 result[field] = entry[field]
     return result
@@ -303,8 +310,10 @@ def _with_catalogue_details(result: dict, symbol: str) -> dict:
     summary="Latest bar for any stored symbol",
     description=(
         "Most recent daily bar for **any** symbol present in the database — works for the "
-        "catalogue instruments as well as ad-hoc symbols added via `/finance/admin/backfill-symbol`.\n\n"
-        "Returns 404 if the symbol has no stored data."
+        "catalogue instruments as well as ad-hoc symbols added via `/finance/admin/backfill-symbol`, "
+        "which the nightly ingestion keeps current too.\n\n"
+        "Returns 404 if the symbol has no stored data. Tracked symbols also carry their catalogue "
+        f"details, `currency` included.\n\n{CURRENCY_NOTE}\n\n{NEWEST_BAR_NOTE}"
     ),
     responses=examples.GET_SYMBOL,
 )
@@ -323,8 +332,10 @@ def get_symbol(
     summary="Full history for any stored symbol",
     description=(
         "All stored daily bars (oldest first) for **any** symbol present in the database — "
-        "catalogue instruments or ad-hoc symbols added via `/finance/admin/backfill-symbol`.\n\n"
-        "Returns 404 if the symbol has no stored data."
+        "catalogue instruments or ad-hoc symbols added via `/finance/admin/backfill-symbol`, "
+        "which the nightly ingestion keeps current too.\n\n"
+        "Returns 404 if the symbol has no stored data. Tracked symbols also carry their catalogue "
+        f"details, `currency` included.\n\n{CURRENCY_NOTE}\n\n{NEWEST_BAR_NOTE}"
     ),
     responses=examples.GET_SYMBOL_HISTORY,
 )
