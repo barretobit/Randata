@@ -22,6 +22,17 @@ def upsert_dividends(dividends: list[dict], session=None) -> None:
         active_session.commit()
 
 
+def delete_dividends_before(cutoff: date, session=None) -> int:
+    """Delete every dividend dated before `cutoff`. Returns how many rows were removed."""
+    with session_scope(session) as active_session:
+        result = active_session.execute(
+            text("DELETE FROM dividends WHERE date < :cutoff"),
+            {"cutoff": cutoff},
+        )
+        active_session.commit()
+        return result.rowcount
+
+
 def get_dividends_since(start_date: date, session=None) -> list:
     """Every stored dividend from `start_date` on, sorted by symbol then date."""
     with session_scope(session) as active_session:

@@ -6,9 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from . import cache, catalog
-from .config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC
+from .config import HISTORY_PURGE_HOUR_UTC, HISTORY_PURGE_MINUTE_UTC, INGEST_HOUR_UTC, INGEST_MINUTE_UTC
 from .db import SessionLocal
-from .ingestion import IngestionAlreadyRunning, ingest_daily_all
+from .ingestion import IngestionAlreadyRunning, ingest_daily_all, purge_old_history
 from .logging_config import get_logger
 from .routers.finance import router as finance_router
 from .routers.homes import router as homes_router
@@ -28,6 +28,13 @@ def _scheduled_ingest():
     logger.info("Cache refreshed after scheduled ingestion.")
 
 
+def _scheduled_history_purge():
+    try:
+        purge_old_history()
+    except IngestionAlreadyRunning:
+        logger.warning("Scheduled history purge skipped: an ingestion or backfill job is still running.")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     catalog.load()
@@ -36,9 +43,13 @@ async def lifespan(_app: FastAPI):
     if SessionLocal is not None:
         scheduler = BackgroundScheduler(timezone="UTC")
         scheduler.add_job(_scheduled_ingest, "cron", hour=INGEST_HOUR_UTC, minute=INGEST_MINUTE_UTC)
+        scheduler.add_job(
+            _scheduled_history_purge, "cron", hour=HISTORY_PURGE_HOUR_UTC, minute=HISTORY_PURGE_MINUTE_UTC
+        )
         scheduler.start()
         logger.info(
-            "Daily ingestion scheduler started (daily at %02d:%02d UTC).", INGEST_HOUR_UTC, INGEST_MINUTE_UTC
+            "Daily ingestion scheduler started (daily at %02d:%02d UTC, history purge at %02d:%02d UTC).",
+            INGEST_HOUR_UTC, INGEST_MINUTE_UTC, HISTORY_PURGE_HOUR_UTC, HISTORY_PURGE_MINUTE_UTC,
         )
     else:
         logger.warning("DATABASE_URL not set — scheduler disabled.")

@@ -200,6 +200,17 @@ def delete_bars(symbol: str, dates: list[date], session=None) -> int:
         return result.rowcount
 
 
+def delete_bars_before(cutoff: date, session=None) -> int:
+    """Delete every symbol's bars dated before `cutoff`. Returns how many rows were removed."""
+    with session_scope(session) as active_session:
+        result = active_session.execute(
+            text("DELETE FROM daily_prices WHERE date < :cutoff"),
+            {"cutoff": cutoff},
+        )
+        active_session.commit()
+        return result.rowcount
+
+
 def get_closes_from(symbol: str, start: date, session=None) -> list[tuple]:
     """(date, close) pairs from a date on, oldest first. Close may be None."""
     with session_scope(session) as active_session:

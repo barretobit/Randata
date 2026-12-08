@@ -167,3 +167,55 @@ def test_only_one_bulk_job_runs_at_a_time():
             pass
     with ingestion._exclusive_bulk_job("third job"):
         pass
+
+
+def test_history_purge_keeps_the_same_calendar_day_history_years_ago(monkeypatch):
+    monkeypatch.setattr(ingestion, "HISTORY_YEARS", 10)
+    assert ingestion.history_purge_cutoff(date(2026, 12, 8)) == date(2016, 12, 8)
+    assert ingestion.history_purge_cutoff(date(2028, 2, 29)) == date(2018, 2, 28)
+
+
+def test_history_purge_never_cuts_into_the_coverage_window(monkeypatch):
+    monkeypatch.setattr(ingestion, "HISTORY_YEARS", 10)
+    for today in (date(2026, 12, 8), date(2028, 2, 29), date(2027, 1, 1), date(2030, 6, 15)):
+        assert ingestion.history_purge_cutoff(today) <= ingestion._window_start(today)
+
+
+def test_history_purge_deletes_old_prices_and_dividends(monkeypatch):
+    from app import db
+    from conftest import FakeSession
+
+    class StatementRecordingSession(FakeSession):
+        def __init__(self):
+            super().__init__()
+            self.statements = []
+
+        def execute(self, statement, params=None, **options):
+            self.statements.append(str(statement))
+            return super().execute(statement, params, **options)
+
+    session = StatementRecordingSession()
+    monkeypatch.setattr(db, "SessionLocal", lambda: session)
+    monkeypatch.setattr(ingestion, "log_event", lambda *arguments, **keywords: None)
+    monkeypatch.setattr(ingestion, "HISTORY_YEARS", 10)
+
+    result = ingestion.purge_old_history(today=date(2026, 12, 8))
+
+    assert session.statements == [
+        "DELETE FROM daily_prices WHERE date < :cutoff",
+        "DELETE FROM dividends WHERE date < :cutoff",
+    ]
+    assert session.deletes == [{"cutoff": date(2016, 12, 8)}, {"cutoff": date(2016, 12, 8)}]
+    assert session.commits == 2
+    assert result["cutoff"] == date(2016, 12, 8)
+
+
+def test_scheduled_history_purge_is_skipped_while_another_bulk_job_runs(monkeypatch):
+    from app import main, price_repository
+
+    def must_not_delete(*arguments, **keywords):
+        raise AssertionError("the purge must not run during another bulk job")
+
+    monkeypatch.setattr(price_repository, "delete_bars_before", must_not_delete)
+    with ingestion._exclusive_bulk_job("daily ingestion"):
+        main._scheduled_history_purge()

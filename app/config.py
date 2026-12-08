@@ -33,6 +33,11 @@ INGEST_JITTER_SECONDS = float(os.getenv("INGEST_JITTER_SECONDS", "0.5"))
 # the European exchanges fails the OHLC check and is only stored a night later.
 INGEST_HOUR_UTC = int(os.getenv("INGEST_HOUR_UTC", "21"))
 INGEST_MINUTE_UTC = int(os.getenv("INGEST_MINUTE_UTC", "30"))
+# When the nightly history purge runs (UTC): two hours after the ingestion, so
+# that the ingestion and its cache reload have finished. It deletes stored
+# prices and dividends older than HISTORY_YEARS, which no backfill fetches again.
+HISTORY_PURGE_HOUR_UTC = int(os.getenv("HISTORY_PURGE_HOUR_UTC", "23"))
+HISTORY_PURGE_MINUTE_UTC = int(os.getenv("HISTORY_PURGE_MINUTE_UTC", "30"))
 # Re-fetch a small recent overlap to include delayed bars and provider corrections.
 INGEST_OVERLAP_DAYS = int(os.getenv("INGEST_OVERLAP_DAYS", "7"))
 # Avoid treating long exchange holidays as missing bars; crypto trades every day.

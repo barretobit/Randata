@@ -523,3 +523,33 @@ def ingest_daily_all() -> dict:
         except Exception as error:
             logger.error("Could not delete old api_logs rows: %s", error)
         return results
+
+
+# ---------------------------------------------------------------------------
+# History purge
+# ---------------------------------------------------------------------------
+
+def history_purge_cutoff(today: date = None) -> date:
+    """First date the purge keeps: the same calendar day HISTORY_YEARS years ago.
+
+    That is about where a `{HISTORY_YEARS}y` Yahoo download starts, so no
+    backfill fetches a purged day again. It is never later than the start of
+    the coverage window (`_window_start`), so the purge never makes an asset
+    look like it is missing history. February 29 falls back to February 28.
+    """
+    today = today or date.today()
+    try:
+        return today.replace(year=today.year - HISTORY_YEARS)
+    except ValueError:
+        return today.replace(year=today.year - HISTORY_YEARS, day=28)
+
+
+def purge_old_history(today: date = None) -> dict:
+    """Nightly job: delete stored price bars and dividends dated before the HISTORY_YEARS window."""
+    with _exclusive_bulk_job("history purge"):
+        cutoff = history_purge_cutoff(today)
+        removed_bars = price_repository.delete_bars_before(cutoff)
+        _log_info(None, f"History purge deleted {removed_bars} price bars dated before {cutoff}.")
+        removed_dividends = dividend_repository.delete_dividends_before(cutoff)
+        _log_info(None, f"History purge deleted {removed_dividends} dividends dated before {cutoff}.")
+        return {"cutoff": cutoff, "price_bars": removed_bars, "dividends": removed_dividends}
