@@ -137,6 +137,7 @@ Dividends need the `dividends` table: run `sql/create_dividends_table.sql` once,
 | GET    | `/finance/admin/assets/check?symbol=`     | Verify a symbol exists on Yahoo Finance (combines `yf.Ticker` + `yf.download`)             |
 | POST   | `/finance/admin/assets`                   | Add an asset to the tracked catalogue (name/type auto-inferred from Yahoo)                 |
 | POST   | `/finance/admin/assets/onboard`           | One-call onboarding: verify symbol → add asset → full backfill → refresh cache (~1 min)    |
+| PATCH  | `/finance/admin/assets/{symbol}`          | Edit a tracked asset's name and/or properties (`region`, `display`, ...); `null` removes a property |
 | POST   | `/finance/admin/assets/{symbol}/backfill` | **Fast** full-window backfill for one tracked asset                                        |
 | POST   | `/finance/admin/backfill-symbol?symbol=`  | **Fast** full-window backfill for one arbitrary Yahoo symbol (`GET` still works, deprecated) |
 | POST   | `/finance/admin/assets/backfill-inception-dates` | **Slow** capture missing `inception_date`s so young assets are not re-fetched       |

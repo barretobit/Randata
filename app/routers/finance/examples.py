@@ -251,6 +251,14 @@ ONBOARD_ASSET = example_response({
                "low": 101.8, "close": 103.2, "volume": 50000},
 }, description="The onboarded asset row, backfill row count and latest daily bar")
 
+UPDATE_TRACKED_ASSET = example_response({
+    "symbol": "^KS11",
+    "name": "KOSPI Composite Index",
+    "asset_type": "index",
+    "properties": {"region": "KR"},
+    "inception_date": "1996-12-11",
+}, description="The asset row after the change")
+
 BACKFILL_TRACKED_ASSET = example_response({
     "status": "done",
     "symbol": "LTC-USD",

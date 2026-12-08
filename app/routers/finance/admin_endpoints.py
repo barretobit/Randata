@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ... import cache, catalog, price_repository
-from ...asset_repository import add_asset, asset_exists, get_all_assets
+from ...asset_repository import add_asset, asset_exists, get_all_assets, update_asset
 from ...config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC, SLOW_YAHOO_RETRY_BASE_SECONDS
 from ...db import get_db
 from ...ingestion import (
@@ -39,6 +39,20 @@ class OnboardAssetRequest(BaseModel):
     symbol: str
     name: Optional[str] = None
     asset_type: Optional[str] = None
+
+
+class UpdateAssetRequest(BaseModel):
+    name: Optional[str] = Field(None, max_length=100, description="New display name. Omit to keep the current one.")
+    properties: Optional[dict] = Field(
+        None,
+        description="Properties to set (`region`, `display`, `unit`, ...). Keys left out keep their value; "
+                    "a key set to `null` is removed.",
+    )
+
+
+# Catalogue entries are the symbol and name plus the properties, so a property
+# with one of these keys would overwrite the entry's own field.
+_RESERVED_PROPERTY_KEYS = ("symbol", "name")
 
 
 def _now() -> str:
@@ -218,6 +232,48 @@ def onboard_asset(payload: OnboardAssetRequest, session: Session = Depends(get_d
         "rows_written": rows_written,
         "latest":       price_bar_to_dict(price_repository.get_latest_bar(symbol, session)),
     }
+
+
+@router.patch(
+    "/admin/assets/{symbol}",
+    summary="Edit a tracked asset's name or properties (admin)",
+    description=(
+        "Changes the display name and/or the properties of an asset already in the `assets` "
+        "table, then rebuilds the in-memory catalogue so `GET /finance/assets` serves the change "
+        "right away. Price history is untouched.\n\n"
+        "Only what the body names changes. `properties` is merged into the stored ones: a key "
+        "with a value sets it, a key with `null` removes it, keys left out stay as they are. "
+        'Example: `{"properties": {"region": "KR"}}` adds a region and keeps every other property.\n\n'
+        "Errors: `404` if the symbol is not tracked, `422` if the body changes nothing, the name is "
+        "blank or a property is named `symbol` or `name`.\n\n"
+        "Protected by the `X-Admin-Key` header."
+    ),
+    responses=examples.UPDATE_TRACKED_ASSET,
+)
+def update_tracked_asset(
+    payload: UpdateAssetRequest,
+    symbol: str = Path(..., description="Symbol present in the assets table.", examples=["^KS11", "AMD"]),
+):
+    name = payload.name.strip() if payload.name is not None else None
+    if name == "":
+        raise HTTPException(status_code=422, detail="The name cannot be blank.")
+    property_changes = payload.properties or {}
+    reserved_keys = [key for key in _RESERVED_PROPERTY_KEYS if key in property_changes]
+    if reserved_keys:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Properties cannot be named {', '.join(reserved_keys)}: set the name with the `name` field.",
+        )
+    if name is None and not property_changes:
+        raise HTTPException(status_code=422, detail="Nothing to change: send a `name` and/or `properties`.")
+    asset = update_asset(symbol, name, property_changes)
+    if asset is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Symbol '{symbol}' is not in the assets table. Add it first via POST /finance/admin/assets.",
+        )
+    catalog.load()
+    return asset
 
 
 # ---------------------------------------------------------------------------

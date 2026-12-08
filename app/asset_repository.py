@@ -88,6 +88,38 @@ def add_asset(symbol, name, asset_type, properties=None, inception_date=None, se
     return get_asset(symbol)
 
 
+def merge_properties(current: dict, changes: dict) -> dict:
+    """Apply property changes: a value sets or replaces its key, None removes the key."""
+    merged = dict(current or {})
+    for key, value in changes.items():
+        if value is None:
+            merged.pop(key, None)
+        else:
+            merged[key] = value
+    return merged
+
+
+def update_asset(symbol, name=None, property_changes=None, session=None) -> dict | None:
+    """Rename a tracked asset and/or change some of its properties.
+
+    Only the given fields change: `property_changes` is merged into the stored
+    properties (see merge_properties). Returns the updated asset, or None when
+    the symbol is not tracked.
+    """
+    with session_scope(session) as active_session:
+        asset = get_asset(symbol, active_session)
+        if asset is None:
+            return None
+        asset["name"] = name if name is not None else asset["name"]
+        asset["properties"] = merge_properties(asset["properties"], property_changes or {})
+        active_session.execute(
+            text("UPDATE assets SET name = :name, properties = :properties WHERE symbol = :symbol"),
+            {"symbol": symbol, "name": asset["name"], "properties": json.dumps(asset["properties"])},
+        )
+        active_session.commit()
+    return asset
+
+
 def set_inception_date(symbol, inception_date, session=None) -> None:
     """Persist an asset's inception (first-trade) date. No-op if it is already set."""
     with session_scope(session) as active_session:
