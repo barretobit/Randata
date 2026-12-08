@@ -318,16 +318,6 @@ _BACKFILL_SYMBOL_DESCRIPTION = (
     description=_BACKFILL_SYMBOL_DESCRIPTION,
     responses=examples.RUN_BACKFILL_SYMBOL,
 )
-@router.get(
-    "/admin/backfill-symbol",
-    summary="Backfill history for a single symbol (admin, fast, deprecated method)",
-    description=(
-        _BACKFILL_SYMBOL_DESCRIPTION
-        + "\n\nDeprecated: this writes data, so use `POST /finance/admin/backfill-symbol` instead."
-    ),
-    responses=examples.RUN_BACKFILL_SYMBOL,
-    deprecated=True,
-)
 def run_backfill_symbol(
     symbol: str = Query(..., description="Yahoo Finance symbol to backfill.", examples=["^VIX", "LTC-USD"]),
     session: Session = Depends(get_db),

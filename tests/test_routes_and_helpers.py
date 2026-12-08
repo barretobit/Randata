@@ -12,7 +12,8 @@ from app.main import app
 from app.routers.finance import responses
 from conftest import ADMIN_HEADERS, FakeSession
 
-# Every finance route that existed before the router split. None may disappear.
+# Every finance route that existed before the router split, with the removed
+# deprecated spellings swapped for their replacements. None may disappear.
 EXISTING_ROUTES = [
     ("GET", "/finance/admin/assets"),
     ("POST", "/finance/admin/assets"),
@@ -22,7 +23,7 @@ EXISTING_ROUTES = [
     ("POST", "/finance/admin/assets/{symbol}/backfill"),
     ("POST", "/finance/admin/backfill"),
     ("POST", "/finance/admin/backfill-missing"),
-    ("GET", "/finance/admin/backfill-symbol"),
+    ("POST", "/finance/admin/backfill-symbol"),
     ("GET", "/finance/admin/cache/details"),
     ("POST", "/finance/admin/cache/refresh"),
     ("POST", "/finance/admin/ingest-daily"),
@@ -41,9 +42,9 @@ EXISTING_ROUTES = [
     ("GET", "/finance/etfs"),
     ("GET", "/finance/etfs/{symbol}"),
     ("GET", "/finance/etfs/{symbol}/history"),
-    ("GET", "/finance/fx/history/{pair}"),
     ("GET", "/finance/fx/rates"),
     ("GET", "/finance/fx/rates/{pair}"),
+    ("GET", "/finance/fx/rates/{pair}/history"),
     ("GET", "/finance/history/all"),
     ("GET", "/finance/history/range"),
     ("GET", "/finance/indexes"),
@@ -76,12 +77,11 @@ def test_every_existing_route_is_still_registered():
     assert [route for route in EXISTING_ROUTES if route not in routes] == []
 
 
-def test_new_routes_exist_and_old_spellings_are_deprecated():
+def test_deprecated_routes_are_removed():
     routes = registered_routes()
-    assert not routes[("GET", "/finance/fx/rates/{pair}/history")].get("deprecated")
-    assert routes[("GET", "/finance/fx/history/{pair}")]["deprecated"] is True
-    assert not routes[("POST", "/finance/admin/backfill-symbol")].get("deprecated")
-    assert routes[("GET", "/finance/admin/backfill-symbol")]["deprecated"] is True
+    assert ("GET", "/finance/fx/history/{pair}") not in routes
+    assert ("GET", "/finance/admin/backfill-symbol") not in routes
+    assert [route for route, operation in routes.items() if operation.get("deprecated")] == []
 
 
 def test_every_admin_route_requires_the_key():
@@ -102,11 +102,10 @@ def client_with_catalog(monkeypatch):
     catalog._build_from([])
 
 
-def test_old_and_new_fx_history_paths_answer_the_same(client_with_catalog):
-    new = client_with_catalog.get("/finance/fx/rates/eurusd/history")
-    old = client_with_catalog.get("/finance/fx/history/eurusd")
-    assert new.status_code == old.status_code == 200
-    assert new.json() == old.json() == {
+def test_fx_history_path_answers_with_catalogue_details(client_with_catalog):
+    response = client_with_catalog.get("/finance/fx/rates/eurusd/history")
+    assert response.status_code == 200
+    assert response.json() == {
         "symbol": "EURUSD=X", "display": "EUR/USD", "name": "Euro / US Dollar", "currency": "USD",
         "count": 0, "history": [],
     }

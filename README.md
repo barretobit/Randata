@@ -91,7 +91,6 @@ The list above is the catalogue available today. More assets (stocks, ETFs, FX p
 | GET    | `/finance/fx/rates`                 | Latest price for all FX pairs                                     |
 | GET    | `/finance/fx/rates/{pair}`          | Latest price for one pair (e.g. `EURUSD`)                         |
 | GET    | `/finance/fx/rates/{pair}/history`  | Full-window daily history for one pair                            |
-| GET    | `/finance/fx/history/{pair}`        | Same as above (deprecated path, still served)                     |
 | GET    | `/finance/indexes`                  | Latest value for all indexes                                      |
 | GET    | `/finance/indexes/{symbol}`         | Latest value for one index (e.g. `^GSPC`, `^N225`)                |
 | GET    | `/finance/indexes/{symbol}/history` | Full-window daily history for one index                                |
@@ -139,7 +138,7 @@ Dividends need the `dividends` table: run `sql/create_dividends_table.sql` once,
 | POST   | `/finance/admin/assets/onboard`           | One-call onboarding: verify symbol → add asset → full backfill → refresh cache (~1 min)    |
 | PATCH  | `/finance/admin/assets/{symbol}`          | Edit a tracked asset's name and/or properties (`region`, `display`, ...); `null` removes a property |
 | POST   | `/finance/admin/assets/{symbol}/backfill` | **Fast** full-window backfill for one tracked asset                                        |
-| POST   | `/finance/admin/backfill-symbol?symbol=`  | **Fast** full-window backfill for one arbitrary Yahoo symbol (`GET` still works, deprecated) |
+| POST   | `/finance/admin/backfill-symbol?symbol=`  | **Fast** full-window backfill for one arbitrary Yahoo symbol                                   |
 | POST   | `/finance/admin/assets/backfill-inception-dates` | **Slow** capture missing `inception_date`s so young assets are not re-fetched       |
 | POST   | `/finance/admin/backfill-missing`         | **Slow & safe** backfill of assets missing their expected history (gentle pacing)          |
 | POST   | `/finance/admin/backfill`                 | **Medium** backfill of ALL assets (throttled ~2s between symbols)                          |

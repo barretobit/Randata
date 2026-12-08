@@ -149,16 +149,6 @@ def get_fx_rate(
     description=_history_description("FX pair"),
     responses=examples.GET_FX_HISTORY,
 )
-@router.get(
-    "/fx/history/{pair}",
-    summary="Full history for one FX pair (deprecated path)",
-    description=(
-        _history_description("FX pair")
-        + "\n\nDeprecated: use `/finance/fx/rates/{pair}/history`, which matches the other asset classes."
-    ),
-    responses=examples.GET_FX_HISTORY,
-    deprecated=True,
-)
 def get_fx_history(
     pair: str = Path(..., description="Pair code without the `=X` suffix.", examples=["GBPUSD", "CHFUSD"]),
     session: Session = Depends(get_db),
