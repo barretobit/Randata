@@ -164,6 +164,72 @@ def test_history_year_is_served_from_the_warmed_document(client, monkeypatch, em
     assert body["symbols"]["TEST"]["close"] == [5.0]
 
 
+def test_history_range_before_the_cache_window_is_served_from_the_database(
+    client, cached_gold, empty_response_store
+):
+    rows = [
+        price_row(date(2020, 12, day), float(day), symbol=symbol)
+        for symbol in ("EURUSD=X", "GC=F")
+        for day in (30, 31)
+    ]
+    app.dependency_overrides[get_db] = lambda: FakeSession(reads=[rows])
+
+    response = client.get(
+        "/finance/history/range",
+        params={"from": "2020-12-21", "to": "2020-12-31"},
+        headers={"Origin": "http://localhost:8765"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "*"
+    body = response.json()
+    assert body["source"] == "database"
+    assert body["count"] == 4 and body["from"] == "2020-12-21" and body["to"] == "2020-12-31"
+    assert body["data"][1] == {
+        "symbol": "EURUSD=X", "date": "2020-12-31", "open": 31.0, "high": 31.0,
+        "low": 31.0, "close": 31.0, "volume": 100,
+    }
+
+
+def test_unreachable_database_answers_503_with_cors_header(client, monkeypatch, empty_response_store):
+    from sqlalchemy.exc import OperationalError
+
+    def unreachable(*arguments, **keywords):
+        raise OperationalError("SELECT 1", {}, Exception("Can't connect to MySQL server"))
+
+    monkeypatch.setattr(history_endpoints.price_repository, "get_bars_between", unreachable)
+
+    response = client.get(
+        "/finance/history/range",
+        params={"from": "2020-12-21", "to": "2020-12-31"},
+        headers={"Origin": "http://localhost:8765"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert response.json() == {"detail": "The database is unavailable right now."}
+
+
+def test_unexpected_error_answers_500_with_cors_header(monkeypatch, empty_response_store):
+    def broken(*arguments, **keywords):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(history_endpoints.price_repository, "get_bars_between", broken)
+    app.dependency_overrides[get_db] = lambda: FakeSession()
+    try:
+        response = TestClient(app, raise_server_exceptions=False).get(
+            "/finance/history/range",
+            params={"from": "2020-12-21", "to": "2020-12-31"},
+            headers={"Origin": "http://localhost:8765"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert response.json() == {"detail": "Internal Server Error"}
+
+
 def test_concurrent_requests_build_a_document_once(empty_response_store):
     import threading
     import time

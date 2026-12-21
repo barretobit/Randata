@@ -123,6 +123,8 @@ The list above is the catalogue available today. More assets (stocks, ETFs, FX p
 | GET    | `/finance/cache/etfs`               | All ETF histories from the cache (no DB hit)                      |
 | GET    | `/finance/cache/cryptos`            | All crypto histories from the cache (no DB hit)                   |
 | GET    | `/finance/cache/{symbol}`           | One symbol's history from the cache                               |
+| GET    | `/finance/overview`                 | Small market overview for phones (Liberty Finance Max): every asset's latest close, the close each horizon (`1d` … `10y`, `ytd`) starts from, its 52-week range and a weekly line of the last year (~70 KB gzipped); horizons count back from the newest bar; prepared in memory after every cache load |
+| GET    | `/finance/overview/{symbol}`        | Every daily close of one symbol as two columns (`date`, `close`), from the database, else from the cache |
 
 For an existing database, run `sql/migrate_finance_schema.sql` once to add the `assets.inception_date` column and the daily-price date index. New databases get both from the create-table scripts.
 
@@ -169,7 +171,7 @@ Every ingestion run, scheduled or started with `ingest-daily`, leaves a trace in
 
 A second scheduled job, the **history purge**, runs two hours after the ingestion (23:30 UTC by default; `HISTORY_PURGE_HOUR_UTC` and `HISTORY_PURGE_MINUTE_UTC` change it). It permanently deletes every `daily_prices` bar and every `dividends` row dated before the same calendar day `HISTORY_YEARS` years ago (default 10), so the database does not keep accumulating days that slide out of the window and that no backfill fetches again. It takes the same lock as the bulk jobs: if an ingestion or backfill is still running, that night's purge is skipped and logged. Each run records how many rows it deleted in `api_logs`. The prepared `/finance/history/year/{year}` document of the oldest year still shows the purged days until the next cache reload.
 
-During ingestion, invalid OHLC bars are skipped and logged with the open, high, low and close Yahoo sent. A bar is also skipped as a **spike** when its close jumps abnormally away from the previous close *and* the next close comes back at least halfway with another abnormal move. Real moves (earnings gaps, crashes, rallies) stay at their new level and are kept. A move is abnormal above the absolute `PRICE_HARD_MAX_RETURN` limit (default 80%), or, after at least `PRICE_OUTLIER_MIN_SAMPLES` recent moves (default 20), beyond the larger of `PRICE_OUTLIER_SIGMA` robust standard deviations (default 8) or the minimum return floor (default 2%). The newest bar has no next bar yet, so it is only held back above the hard limit; the overlap window re-checks it the next night, and if it then turns out to be a spike it is deleted from the database. When filling a gap, the stored bar right after the gap serves as that next bar. Skipped and deleted bars are logged.
+During ingestion, invalid OHLC bars are skipped and logged with the open, high, low and close Yahoo sent. A bar is also skipped as a **spike** when its close jumps abnormally away from the previous close, the next close comes back at least halfway with another abnormal move, *and* the bar is disconnected from its neighbours: more than 75% of the jump into it, or out of it, lies outside the low-high ranges the market actually traded. Real moves (earnings gaps, crashes, rallies) stay at their new level and are kept. A crash followed by a rebound is kept too, because the market traded its way down and back up: on 10 years of history for every tracked asset, that keeps the March 2020 crash days and Japan's 5 August 2024 crash, while the provider glitches (new-year and holiday FX bars) remain skipped. A move is abnormal above the absolute `PRICE_HARD_MAX_RETURN` limit (default 80%), or, after at least `PRICE_OUTLIER_MIN_SAMPLES` recent moves (default 20), beyond the larger of `PRICE_OUTLIER_SIGMA` robust standard deviations (default 8) or the minimum return floor (default 2%). The newest bar has no next bar yet, so it is only held back above the hard limit; the overlap window re-checks it the next night, and if it then turns out to be a spike it is deleted from the database. When filling a gap, the stored bar right after the gap serves as that next bar. Skipped and deleted bars are logged.
 
 Prices are split- and dividend-adjusted by Yahoo. When the overlap window shows that Yahoo rescaled closes the database already holds (a split or dividend), the nightly run re-fetches that asset's full history window instead of appending to the old scale.
 
@@ -225,7 +227,7 @@ Yahoo errors (network failures, unknown symbols, failed price adjustment) are ra
 | `app/ingestion.py` | Jobs: backfills, nightly update, history audit and repair |
 | `app/cache.py`, `app/catalog.py` | In-memory price cache and asset catalogue |
 | `app/logging_config.py` | Console logging and the `api_logs` table |
-| `app/routers/finance/` | Endpoints: `market_endpoints`, `history_endpoints`, `cache_endpoints`, `admin_endpoints`; OpenAPI examples in `examples.py` |
+| `app/routers/finance/` | Endpoints: `market_endpoints`, `history_endpoints`, `cache_endpoints`, `overview_endpoints`, `admin_endpoints`; OpenAPI examples in `examples.py` |
 
 ## Tests
 

@@ -7,6 +7,7 @@ from sqlalchemy import bindparam, text
 
 from .config import INGEST_MARKET_GAP_DAYS
 from .db import session_scope
+from .price_validation import PricePoint
 
 _BAR_COLUMNS = "date, open, high, low, close, volume"
 
@@ -153,36 +154,40 @@ def get_latest_date(symbol: str, session=None) -> date | None:
         ).scalar()
 
 
-def get_recent_closes_before(symbol: str, before: date, limit: int, session=None) -> list[tuple]:
-    """Up to `limit` positive (date, close) pairs before a date, oldest first."""
+def _row_to_point(row) -> PricePoint:
+    return PricePoint(row.date, float(row.close), _to_float(row.low), _to_float(row.high))
+
+
+def get_price_points_before(symbol: str, before: date, limit: int, session=None) -> list[PricePoint]:
+    """Up to `limit` price points (date, positive close, low, high) before a date, oldest first."""
     with session_scope(session) as active_session:
         rows = active_session.execute(
             text(
-                "SELECT date, close FROM daily_prices "
+                "SELECT date, close, low, high FROM daily_prices "
                 "WHERE symbol = :symbol AND date < :before "
                 "ORDER BY date DESC LIMIT :limit"
             ),
             {"symbol": symbol, "before": before, "limit": limit},
         ).fetchall()
     return [
-        (row.date, float(row.close))
+        _row_to_point(row)
         for row in reversed(rows)
         if row.close is not None and row.close > 0
     ]
 
 
-def get_next_close_after(symbol: str, after: date, session=None) -> tuple | None:
-    """The first positive (date, close) pair stored after a date, or None."""
+def get_next_price_point_after(symbol: str, after: date, session=None) -> PricePoint | None:
+    """The first price point with a positive close stored after a date, or None."""
     with session_scope(session) as active_session:
         row = active_session.execute(
             text(
-                "SELECT date, close FROM daily_prices "
+                "SELECT date, close, low, high FROM daily_prices "
                 "WHERE symbol = :symbol AND date > :after AND close > 0 "
                 "ORDER BY date LIMIT 1"
             ),
             {"symbol": symbol, "after": after},
         ).fetchone()
-    return (row.date, float(row.close)) if row else None
+    return _row_to_point(row) if row else None
 
 
 def delete_bars(symbol: str, dates: list[date], session=None) -> int:

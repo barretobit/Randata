@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from . import cache, catalog
 from .config import HISTORY_PURGE_HOUR_UTC, HISTORY_PURGE_MINUTE_UTC, INGEST_HOUR_UTC, INGEST_MINUTE_UTC
@@ -67,7 +69,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Randata Finance API",
     description="Daily financial data (FX pairs, indexes, precious metals, stocks, ETFs, and crypto) sourced from Yahoo Finance and stored in MySQL.",
-    version="1.2",
+    version="1.3",
     lifespan=lifespan,
 )
 
@@ -79,6 +81,33 @@ app.add_middleware(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=5)
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, error: OperationalError):
+    """A database that cannot be reached answers 503 instead of a bare 500.
+
+    Handlers for specific exception classes run inside the CORS middleware,
+    so browsers can read this answer.
+    """
+    logger.error("Database unavailable for %s: %s", request.url.path, error)
+    return JSONResponse(status_code=503, content={"detail": "The database is unavailable right now."})
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, error: Exception):
+    """Any other unhandled error: a JSON 500 that still carries the CORS header.
+
+    Starlette runs this handler outside the CORS middleware, so the header is
+    added here (allow_origins is "*"); browsers then show the real status
+    instead of a CORS error. Starlette re-raises the error afterwards, so the
+    server log keeps its traceback.
+    """
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal Server Error"},
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 
 @app.get("/")

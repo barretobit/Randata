@@ -39,6 +39,7 @@ from .config import (
 from .logging_config import LOG_RETENTION_DAYS, delete_old_logs, get_logger, log_event
 from .price_validation import (
     RECENT_MOVES_WINDOW,
+    bar_to_point,
     find_price_spikes,
     find_suspicious_bars,
     finite_number,
@@ -136,17 +137,17 @@ def _store_frame(symbol: str, frame: pd.DataFrame) -> int:
         _log_warning(symbol, f"Skipped invalid OHLC bar for {symbol} on {invalid_row['date']} ({prices}).")
     if not bars:
         return 0
-    prior_closes = price_repository.get_recent_closes_before(
+    prior_points = price_repository.get_price_points_before(
         symbol, bars[0]["date"], RECENT_MOVES_WINDOW + 1
     )
     # When filling a gap, the stored bar right after it confirms or rejects the last fetched bar.
-    next_close = price_repository.get_next_close_after(symbol, bars[-1]["date"])
-    closes = prior_closes + [(bar["date"], bar["close"]) for bar in bars]
-    spikes = find_price_spikes(closes + ([next_close] if next_close else []))
+    next_point = price_repository.get_next_price_point_after(symbol, bars[-1]["date"])
+    points = prior_points + [bar_to_point(bar) for bar in bars]
+    spikes = find_price_spikes(points + ([next_point] if next_point else []))
     bars_to_store = []
     spike_dates = []
     for offset, bar in enumerate(bars):
-        if len(prior_closes) + offset in spikes:
+        if len(prior_points) + offset in spikes:
             spike_dates.append(bar["date"])
             _log_warning(
                 symbol,
@@ -353,8 +354,8 @@ def _repair_cluster(symbol: str, target_dates: list, retry_base: float) -> tuple
         raise ValueError(f"Yahoo returned no history for {symbol} audit range.")
 
     yahoo_bars, _invalid_rows = frame_to_bars(symbol, frame)
-    yahoo_closes = [(bar["date"], bar["close"]) for bar in yahoo_bars]
-    yahoo_spike_dates = {yahoo_closes[index][0] for index in find_price_spikes(yahoo_closes)}
+    yahoo_points = [bar_to_point(bar) for bar in yahoo_bars]
+    yahoo_spike_dates = {yahoo_points[index].date for index in find_price_spikes(yahoo_points)}
     yahoo_bars_by_date = {bar["date"]: bar for bar in yahoo_bars}
 
     repairs = []

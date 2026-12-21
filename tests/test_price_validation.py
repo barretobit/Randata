@@ -39,6 +39,64 @@ def test_isolated_spike_is_skipped(fake_session):
     assert fake_session.deletes == [{"symbol": "TEST", "dates": [frame_dates(frame)[90]]}]
 
 
+def crash_and_rebound_frame():
+    """A -12% day the market traded down into, then a +10% rebound that opens at the crash close."""
+    closes = random_walk(150, 0.012)
+    previous_close = closes[89]
+    closes[90] = previous_close * 0.88
+    closes[91] = closes[90] * 1.10
+    closes[92:] = closes[91] * closes[92:] / closes[92]
+    frame = make_frame(closes)
+    crash_day, rebound_day = frame.index[90], frame.index[91]
+    frame.loc[crash_day, ["Open", "High", "Low"]] = [previous_close * 0.96, previous_close * 0.97, closes[90] * 0.99]
+    frame.loc[rebound_day, ["Open", "High", "Low"]] = [closes[90] * 1.01, closes[91] * 1.01, closes[90] * 0.995]
+    return frame
+
+
+def test_real_crash_and_rebound_is_kept(fake_session):
+    frame = crash_and_rebound_frame()
+
+    assert ingestion._store_frame("TEST", frame) == 150
+    assert fake_session.deletes == []
+
+
+def test_audit_does_not_flag_a_crash_and_rebound():
+    frame = crash_and_rebound_frame()
+    bars = [
+        {"date": timestamp.date(), "open": row.Open, "high": row.High, "low": row.Low, "close": row.Close}
+        for timestamp, row in frame.iterrows()
+    ]
+    assert find_suspicious_bars(bars) == []
+
+
+def test_glitch_close_inside_a_stretched_range_is_skipped(fake_session):
+    closes = random_walk(150, 0.015)
+    frame = make_frame(closes)
+    glitch_day = frame.index[90]
+    # Yahoo stretched the high to a wrong close; the next day trades nowhere near it.
+    frame.loc[glitch_day, ["Close", "High"]] = [closes[90] * 1.5, closes[90] * 1.5]
+
+    assert ingestion._store_frame("TEST", frame) == 149
+    assert frame_dates(frame)[90] not in stored_dates(fake_session)
+
+
+def test_gap_fill_uses_the_range_of_the_stored_bar_after_it(fake_session):
+    stored_closes = random_walk(61, 0.01)
+    start = date(2024, 1, 1) - timedelta(days=60)
+    prior_rows = [price_row(start + timedelta(days=offset), close) for offset, close in enumerate(stored_closes)]
+    level = stored_closes[-1]
+    gap_frame = make_frame([level * 0.85], start="2024-01-02")
+    gap_frame[["Open", "High"]] = level * 0.98
+    gap_frame["Low"] = level * 0.84
+    # The stored day after the gap opened at the crash level and rebounded.
+    next_stored = price_row(date(2024, 1, 3), level * 0.97)
+    next_stored.low, next_stored.open = level * 0.85, level * 0.85
+    fake_session.reads = [list(reversed(prior_rows)), [next_stored]]
+
+    assert ingestion._store_frame("TEST", gap_frame) == 1
+    assert fake_session.deletes == []
+
+
 def test_real_moves_delete_nothing(fake_session):
     closes = random_walk(150, 0.015)
     closes[90:] *= 0.74
