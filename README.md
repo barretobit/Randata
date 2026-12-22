@@ -147,6 +147,7 @@ Dividends need the `dividends` table: run `sql/create_dividends_table.sql` once,
 | POST   | `/finance/admin/ingest-daily`             | Run the daily fetch now                                                                    |
 | POST   | `/finance/admin/cache/refresh`             | Clear and rebuild the cache from the configured window in the database                     |
 | GET    | `/finance/admin/cache/details`            | Detailed cache report (per-symbol coverage, rows, estimated memory)                        |
+| GET    | `/finance/admin/database/check`            | Try several ways of reaching the database server from the API host (up to ~80 s)           |
 | GET    | `/finance/logs`                           | Recent ingestion logs (last 7 days)                                                        |
 
 Admin endpoints (and `/finance/logs`) require the `X-Admin-Key` header to match the `ADMIN_KEY` environment variable. When `ADMIN_KEY` is not set, they are disabled and answer HTTP 503.
@@ -219,6 +220,7 @@ Yahoo errors (network failures, unknown symbols, failed price adjustment) are ra
 | `app/main.py` | FastAPI app, middleware, startup (catalogue + cache load) and the nightly scheduler |
 | `app/config.py` | Environment settings |
 | `app/db.py` | Database engine and sessions |
+| `app/connection_check.py` | Network check of the database server, behind `GET /finance/admin/database/check` |
 | `app/asset_repository.py` | SQL for the `assets` table |
 | `app/price_repository.py` | SQL for the `daily_prices` table |
 | `app/dividend_repository.py` | SQL for the `dividends` table |

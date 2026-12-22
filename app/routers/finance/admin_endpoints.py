@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ... import cache, catalog, price_repository
+from ... import cache, catalog, db, price_repository
 from ...asset_repository import add_asset, asset_exists, get_all_assets, update_asset
 from ...config import INGEST_HOUR_UTC, INGEST_MINUTE_UTC, SLOW_YAHOO_RETRY_BASE_SECONDS
+from ...connection_check import check_database_connection
 from ...db import get_db
 from ...ingestion import (
     IngestionAlreadyRunning,
@@ -508,3 +509,25 @@ def refresh_cache_from_database():
 def get_logs(session: Session = Depends(get_db)):
     logs = get_recent_logs(session)
     return {"count": len(logs), "logs": logs}
+
+
+# ---------------------------------------------------------------------------
+# Database connection
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/admin/database/check",
+    summary="Check how this host reaches the database server (admin)",
+    description=(
+        "Tries several ways of connecting to the database server from where the API runs: Randata's "
+        "normal login, a plain connection, one with smaller packets and one with a longer wait. It also "
+        "tries the database server's web port and another public MySQL server, to show whether the port, "
+        "the server or this host is the problem. `conclusion` sums it up.\n\n"
+        "Works while the database is unreachable and changes nothing. Takes up to about 80 seconds "
+        "when connections time out. Protected by the `X-Admin-Key` header."
+    ),
+)
+def check_database():
+    if db.engine is None:
+        raise HTTPException(status_code=500, detail="DATABASE_URL is not configured.")
+    return check_database_connection()
