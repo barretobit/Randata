@@ -12,5 +12,6 @@ public sealed class RootController : ControllerBase
 
     /// <summary>Health and version</summary>
     [HttpGet("health")]
+    [HttpHead("health")] // Monitoring services such as UptimeRobot send HEAD.
     public object GetHealth() => new { Status = "ok", ApiVersion.Version, ApiVersion.Commit };
 }

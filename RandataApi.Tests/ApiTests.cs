@@ -46,6 +46,13 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     }
 
     [Fact]
+    public async Task Health_answers_the_head_requests_of_monitoring_services()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, "/health");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
     public async Task The_catalog_shows_the_properties_next_to_the_name()
     {
         var answer = await GetAsync("/finance/assets");
