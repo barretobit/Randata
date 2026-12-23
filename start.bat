@@ -1,6 +1,5 @@
 @echo off
-cd /d "%~dp0"
-echo Starting Randata at http://127.0.0.1:8000
-echo Press Ctrl+C to stop.
-venv\Scripts\python.exe run.py
+rem Runs the API on this computer: http://localhost:5240/docs (stop with Ctrl+C).
+rem It uses the database in RandataApi\appsettings.Development.json.
+dotnet run --project "%~dp0RandataApi"
 pause

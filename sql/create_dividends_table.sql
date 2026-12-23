@@ -5,8 +5,8 @@
 -- "Dividends" column of the same Yahoo downloads that store the price bars,
 -- so backfills and the nightly ingestion keep it current without extra calls.
 --
--- Run this once against the application database (the one referenced by
--- DATABASE_URL), e.g.:
+-- Run this once against the application database (the one in the
+-- "ConnectionStrings:Randata" setting), e.g.:
 --   mysql -h <host> -P <port> -u <user> -p <database> < sql/create_dividends_table.sql
 -- Then run POST /finance/admin/backfill once to collect the stored window's history.
 

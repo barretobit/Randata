@@ -4,8 +4,8 @@
 -- Keyed by UNIQUE (symbol, date), which drives every query (latest, history,
 -- last-updated) and the upsert during ingestion (INSERT ... ON DUPLICATE KEY UPDATE).
 --
--- Run this once against the application database (the one referenced by
--- DATABASE_URL), e.g.:
+-- Run this once against the application database (the one in the
+-- "ConnectionStrings:Randata" setting), e.g.:
 --   mysql -h <host> -P <port> -u <user> -p <database> < sql/create_daily_prices.sql
 --
 -- Definition mirrors the live table (SHOW CREATE TABLE daily_prices).

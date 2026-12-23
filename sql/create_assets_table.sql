@@ -14,8 +14,8 @@
 --                   crypto:{"display": "BTC"}
 -- inception_date:   first-trade date reported by Yahoo Finance, when available
 --
--- Run this once against the application database (the one referenced by
--- DATABASE_URL), e.g.:
+-- Run this once against the application database (the one in the
+-- "ConnectionStrings:Randata" setting), e.g.:
 --   mysql -h <host> -P <port> -u <user> -p <database> < sql/create_assets_table.sql
 
 CREATE TABLE IF NOT EXISTS assets (
