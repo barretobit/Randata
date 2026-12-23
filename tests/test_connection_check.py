@@ -81,3 +81,23 @@ def test_endpoint_needs_the_admin_key_and_a_database(monkeypatch):
     monkeypatch.setattr(db, "engine", None)
     assert client.get(PATH).status_code == 403
     assert client.get(PATH, headers=ADMIN_HEADERS).status_code == 500
+
+
+def test_the_report_is_logged_line_by_line(caplog):
+    report = {
+        "conclusion": "Only the web port answers.",
+        "outbound_address": "192.0.2.7",
+        "checks": {
+            "database_standard": {
+                "success": False, "error": "TimeoutError: timed out", "total_ms": 10012, "target": "database.test:3306",
+            },
+            "randata_login": {"success": True, "error": None, "total_ms": 40},
+        },
+    }
+    with caplog.at_level("INFO", logger="randata"):
+        connection_check._log_report(report)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert "Only the web port answers." in messages[0] and "192.0.2.7" in messages[0]
+    assert "database_standard: failed (TimeoutError: timed out) after 10012 ms, target database.test:3306" in messages[1]
+    assert "randata_login: succeeded after 40 ms" in messages[2]

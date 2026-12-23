@@ -5,12 +5,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from .config import DATABASE_URL
+from .connection_monitor import watch
 
 engine = None
 SessionLocal = None
 
 if DATABASE_URL:
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    watch(engine)
     SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

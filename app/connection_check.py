@@ -109,6 +109,20 @@ def _conclusion(checks: dict) -> str:
            "No connection setting tried here helps."
 
 
+def _log_report(report: dict) -> None:
+    """One line for the conclusion and one per check, so the server log stays readable."""
+    logger.info(
+        "Database connection check: %s Outbound address of this host: %s.",
+        report["conclusion"], report["outbound_address"] or "unknown",
+    )
+    for name, check in report["checks"].items():
+        outcome = "succeeded" if check["success"] else f"failed ({check['error']})"
+        logger.info(
+            "Database connection check, %s: %s after %d ms, target %s.",
+            name, outcome, check["total_ms"], check.get("target", "Randata's own login"),
+        )
+
+
 def check_database_connection() -> dict:
     """Run every check, one after the other so they cannot disturb each other (about 70 seconds at worst)."""
     url = make_url(DATABASE_URL)
@@ -122,5 +136,5 @@ def check_database_connection() -> dict:
         "randata_login": _check_login(),
     }
     report = {"conclusion": _conclusion(checks), "outbound_address": _outbound_address(), "checks": checks}
-    logger.info("Database connection check: %s", report)
+    _log_report(report)
     return report

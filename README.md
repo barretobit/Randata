@@ -213,6 +213,10 @@ Settings are environment variables (a local `.env` file is read too); see [app/c
 
 Yahoo errors (network failures, unknown symbols, failed price adjustment) are raised and logged to `api_logs` as `ERROR`. Only "Yahoo has no prices for this range" counts as an empty result.
 
+## Database connection logs
+
+The server output (the Render logs) has one line for every database connection that opens, fails or recovers, from the `randata.database` logger. A failure names the server and its address, the duration, the probable cause (no answer, refused, host name not resolved, login rejected, too many connections), how many attempts failed in a row and for how long. A failure also starts the check behind `GET /finance/admin/database/check` in the background, at most once every 30 minutes. Its result, from the `randata.connection_check` logger, includes the host's outbound address, which is what a database provider needs to look for a firewall block.
+
 ## Code layout
 
 | Module | Responsibility |
@@ -220,6 +224,7 @@ Yahoo errors (network failures, unknown symbols, failed price adjustment) are ra
 | `app/main.py` | FastAPI app, middleware, startup (catalogue + cache load) and the nightly scheduler |
 | `app/config.py` | Environment settings |
 | `app/db.py` | Database engine and sessions |
+| `app/connection_monitor.py` | Logs every opened, failed and recovered database connection |
 | `app/connection_check.py` | Network check of the database server, behind `GET /finance/admin/database/check` |
 | `app/asset_repository.py` | SQL for the `assets` table |
 | `app/price_repository.py` | SQL for the `daily_prices` table |
