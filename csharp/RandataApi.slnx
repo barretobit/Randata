@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="RandataApi/RandataApi.csproj" />
+  <Project Path="RandataApi.Tests/RandataApi.Tests.csproj" />
+</Solution>
