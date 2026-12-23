@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RandataApi.Data;
@@ -85,8 +84,8 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
                 Date = history[^1].Date,
                 Close = history[^1].Close!.Value,
                 Base = Horizons.ToDictionary(horizon => horizon, horizon => Round(BaseOf(horizon, entry.Symbol, history))),
-                High52Weeks = Round(lastYear.Max(bar => bar.High ?? bar.Close)),
-                Low52Weeks = Round(lastYear.Min(bar => bar.Low ?? bar.Close)),
+                High52Weeks = Round(lastYear.Max(bar => AsTraded(bar, bar.High))),
+                Low52Weeks = Round(lastYear.Min(bar => AsTraded(bar, bar.Low))),
                 Weekly = WeeklyCloses(history, newestDay).ConvertAll(close => Round(close)!.Value),
                 Properties = entry.Properties,
             };
@@ -136,9 +135,12 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
         return bases;
     }
 
+    /// <summary>A price of the bar without the adjustment for dividends, to compare it with the latest close.</summary>
+    public static double? AsTraded(PriceBar bar, double? price) => bar.RealClose is { } realClose ? price * realClose / bar.Close : price;
+
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
     /// <summary>6 significant digits: half the size, and plenty for a chart.</summary>
     private static double? Round(double? price) =>
-        price is { } value ? double.Parse(value.ToString("G6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : null;
+        price is { } value ? SignificantDigits.Round(value, 6) : null;
 }

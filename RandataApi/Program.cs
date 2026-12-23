@@ -16,7 +16,8 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 DapperSetup.Configure();
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.Configure<RandataOptions>(builder.Configuration.GetSection(RandataOptions.SectionName));
+builder.Services.AddOptions<RandataOptions>()
+    .BindConfiguration(RandataOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
 
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<PriceStore>();
@@ -30,14 +31,17 @@ builder.Services.AddSingleton<PriceCache>();
 builder.Services.AddSingleton<DocumentCache>();
 builder.Services.AddSingleton<HistoryDocuments>();
 builder.Services.AddSingleton<MarketOverview>();
+builder.Services.AddSingleton<LatestPrices>();
+builder.Services.AddSingleton<DataHealth>();
 builder.Services.AddSingleton<DataLoader>();
+builder.Services.AddHostedService(services => services.GetRequiredService<DataLoader>());
 
 builder.Services.AddSingleton<JobLog>();
 builder.Services.AddSingleton<SymbolIngestion>();
-builder.Services.AddSingleton<HistoryAudit>();
 builder.Services.AddSingleton<BulkJobs>();
+builder.Services.AddSingleton<AssetEditor>();
 builder.Services.AddSingleton<ConnectionCheck>();
-builder.Services.AddHostedService<NightlyJobs>();
+builder.Services.AddHostedService<NightlyIngestion>();
 
 builder.Services.AddSingleton<YahooClient>();
 builder.Services.AddSingleton(_ =>

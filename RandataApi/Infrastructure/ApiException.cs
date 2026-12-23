@@ -9,6 +9,11 @@ public sealed class ApiException(int statusCode, string detail) : Exception(deta
     public static ApiException BadRequest(string detail) => new(StatusCodes.Status400BadRequest, detail);
 
     public static ApiException Unprocessable(string detail) => new(StatusCodes.Status422UnprocessableEntity, detail);
+
+    public static void ThrowIfReversed(DateOnly? from, DateOnly? to)
+    {
+        if (from > to) throw BadRequest("'from' must be less than or equal to 'to'.");
+    }
 }
 
 public sealed record ErrorResponse(object Detail);

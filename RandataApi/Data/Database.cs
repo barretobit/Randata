@@ -3,7 +3,7 @@ using MySqlConnector;
 
 namespace RandataApi.Data;
 
-public sealed class DatabaseUnavailableException(Exception cause) : Exception("The database is unavailable: " + cause.Message, cause);
+public sealed class DatabaseUnavailableException(string message, Exception? cause = null) : Exception(message, cause);
 
 public sealed class Database(IConfiguration configuration, ILogger<Database> logger)
 {
@@ -25,7 +25,7 @@ public sealed class Database(IConfiguration configuration, ILogger<Database> log
             await connection.DisposeAsync();
             logger.LogError("No connection to database server '{Server}' after {ElapsedMs} ms: {Error}",
                 connection.DataSource, stopwatch.ElapsedMilliseconds, error.Message);
-            throw new DatabaseUnavailableException(error);
+            throw new DatabaseUnavailableException("The database is unavailable: " + error.Message, error);
         }
     }
 }

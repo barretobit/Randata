@@ -29,6 +29,15 @@ public sealed class MarketOverviewTests
     }
 
     [Fact]
+    public void The_52_week_range_has_the_prices_as_they_were_traded()
+    {
+        var bar = new PriceBar(new DateOnly(2026, 1, 5), 90, 99, 81, 90, 100, 0);
+
+        Assert.Equal(110, MarketOverview.AsTraded(bar, bar.High)!.Value, 9);
+        Assert.Equal(99, MarketOverview.AsTraded(bar with { RealClose = null }, bar.High));
+    }
+
+    [Fact]
     public void The_weekly_line_keeps_the_last_close_of_each_week()
     {
         List<PriceBar> history =

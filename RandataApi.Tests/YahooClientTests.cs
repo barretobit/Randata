@@ -9,17 +9,16 @@ namespace RandataApi.Tests;
 
 public sealed class YahooClientTests
 {
-    // Two days in New York (opening at 14:30 UTC in winter), the first one adjusted to half its price,
-    // then the second day sent twice, and a day without prices.
+    // Two days in New York (opening at 14:30 UTC in winter) with a dividend on the second one, which is sent twice,
+    // and a day that has no close yet.
     private const string Chart =
         """
         {"chart":{"result":[{
           "meta":{"currency":"USD","symbol":"TEST","instrumentType":"EQUITY","firstTradeDate":345479400,"gmtoffset":-18000,"longName":"Test Inc."},
           "timestamp":[1767623400,1767709800,1767733200,1767796200],
-          "events":{"dividends":{"1767709800":{"amount":0.25,"date":1767709800}}},
-          "indicators":{
-            "quote":[{"open":[10,20,20,null],"high":[12,22,23,null],"low":[8,18,18,null],"close":[10,20,21,null],"volume":[100,200,300,null]}],
-            "adjclose":[{"adjclose":[5,20,21,null]}]}}],"error":null}}
+          "events":{"dividends":{"1767709800":{"amount":2.5,"date":1767709800}}},
+          "indicators":{"quote":[
+            {"open":[10,20,20,22],"high":[12,22,23,null],"low":[8,18,18,null],"close":[10,20,21,null],"volume":[100,200,300,null]}]}}],"error":null}}
         """;
 
     private const string UnknownSymbol =
@@ -35,12 +34,13 @@ public sealed class YahooClientTests
 
         Assert.Equal(
             [
-                new PriceBar(new DateOnly(2026, 1, 5), 5, 6, 4, 5, 100),
-                new PriceBar(new DateOnly(2026, 1, 6), 20, 23, 18, 21, 300),
+                new PriceBar(new DateOnly(2026, 1, 5), 7.5, 9, 6, 7.5, 10, 100),
+                new PriceBar(new DateOnly(2026, 1, 6), 20, 23, 18, 21, 21, 300),
+                new PriceBar(new DateOnly(2026, 1, 7), null, null, null, null, null, null),
             ],
             history.Bars);
-        Assert.Equal([new Dividend("TEST", new DateOnly(2026, 1, 6), 0.25)], history.Dividends);
-        Assert.Equal(new YahooSymbolDetails("Test Inc.", AssetTypes.Stock, "USD", new DateOnly(1980, 12, 12)), history.Details);
+        Assert.Equal([new Dividend("TEST", new DateOnly(2026, 1, 6), 2.5)], history.Dividends);
+        Assert.Equal(new YahooSymbolDetails("TEST", "Test Inc.", AssetTypes.Stock, "USD", new DateOnly(1980, 12, 12)), history.Details);
     }
 
     [Theory]
@@ -59,6 +59,21 @@ public sealed class YahooClientTests
             """);
 
         Assert.Equal(DateOnly.Parse(expectedDate), Assert.Single(history.Bars).Date);
+    }
+
+    [Theory]
+    [InlineData("273.3999938964844", 273.4)]
+    [InlineData("0.0007451234567", 0.0007451235)]
+    [InlineData("124752.53125", 124752.5)]
+    public void Prices_keep_seven_digits(string price, double expected)
+    {
+        var history = Parse(
+            $$$"""
+            {"chart":{"result":[{"meta":{"gmtoffset":0},"timestamp":[1767623400],
+              "indicators":{"quote":[{"open":[{{{price}}}],"high":[{{{price}}}],"low":[{{{price}}}],"close":[{{{price}}}],"volume":[0]}]}}],"error":null}}
+            """);
+
+        Assert.Equal(new PriceBar(new DateOnly(2026, 1, 5), expected, expected, expected, expected, expected, 0), Assert.Single(history.Bars));
     }
 
     [Fact]
@@ -81,12 +96,23 @@ public sealed class YahooClientTests
         Assert.Equal(new DateOnly(2026, 1, 6), Assert.Single(history.Bars).Date);
     }
 
-    [Fact]
-    public async Task A_rate_limit_is_tried_again()
-    {
-        var client = CreateClient(out var server, (HttpStatusCode.TooManyRequests, "slow down"), (HttpStatusCode.OK, Chart));
+    [Theory]
+    [InlineData("""{"chart":{"result":null,"error":null}}""")]
+    [InlineData("""{"chart":{"result":[],"error":null}}""")]
+    [InlineData("""{"chart":{"result":[{"meta":{}}],"error":null}}""")]
+    [InlineData("""{"finance":{"result":null,"error":{"code":"Unauthorized"}}}""")]
+    public void An_answer_in_an_unknown_format_is_a_yahoo_error(string json) =>
+        Assert.False(Assert.Throws<YahooException>(() => Parse(json)).SymbolNotFound);
 
-        await client.DownloadAsync("^GSPC", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), retryBaseSeconds: 0);
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(null)] // no connection
+    public async Task A_temporary_problem_is_tried_again(HttpStatusCode? status)
+    {
+        var client = CreateClient(out var server, (status, "<html>"), (HttpStatusCode.OK, Chart));
+
+        await client.DownloadAsync("^GSPC", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1));
 
         Assert.Equal(2, server.RequestedPaths.Count);
         Assert.Equal("/v8/finance/chart/%5EGSPC", server.RequestedPaths[1]);
@@ -95,22 +121,33 @@ public sealed class YahooClientTests
     [Fact]
     public async Task An_answer_that_is_not_json_is_an_error()
     {
-        var client = CreateClient(out _, (HttpStatusCode.BadGateway, "<html>"));
+        var client = CreateClient(out _, (HttpStatusCode.OK, "<html>"));
 
         await Assert.ThrowsAsync<YahooException>(
             () => client.DownloadAsync("TEST", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1)));
     }
 
-    private static YahooHistory Parse(string json) => YahooClient.ParseChart("TEST", JsonDocument.Parse(json).RootElement);
-
-    private static YahooClient CreateClient(out FakeYahoo server, params (HttpStatusCode Status, string Body)[] answers)
+    [Fact]
+    public async Task A_problem_that_stays_is_an_error()
     {
-        server = new FakeYahoo(answers);
-        var httpClient = new HttpClient(server) { BaseAddress = new Uri("https://yahoo.test/") };
-        return new YahooClient(httpClient, Options.Create(new RandataOptions()), NullLogger<YahooClient>.Instance);
+        var client = CreateClient(out var server, [.. Enumerable.Repeat(((HttpStatusCode?)null, ""), 6)]);
+
+        await Assert.ThrowsAsync<YahooException>(
+            () => client.DownloadAsync("TEST", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1)));
+        Assert.Equal(6, server.RequestedPaths.Count);
     }
 
-    private sealed class FakeYahoo((HttpStatusCode Status, string Body)[] answers) : HttpMessageHandler
+    private static YahooHistory Parse(string json) => YahooClient.ParseChart("TEST", JsonDocument.Parse(json).RootElement);
+
+    private static YahooClient CreateClient(out ScriptedYahoo server, params (HttpStatusCode? Status, string Body)[] answers)
+    {
+        server = new ScriptedYahoo(answers);
+        var httpClient = new HttpClient(server) { BaseAddress = new Uri("https://yahoo.test/") };
+        return new YahooClient(httpClient, Options.Create(new RandataOptions { YahooRetrySeconds = 0 }), NullLogger<YahooClient>.Instance);
+    }
+
+    /// <summary>Gives one answer after the other. No status: the connection fails.</summary>
+    private sealed class ScriptedYahoo((HttpStatusCode? Status, string Body)[] answers) : HttpMessageHandler
     {
         public List<string> RequestedPaths { get; } = [];
 
@@ -118,7 +155,8 @@ public sealed class YahooClientTests
         {
             var (status, body) = answers[RequestedPaths.Count];
             RequestedPaths.Add(request.RequestUri!.AbsolutePath);
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+            if (status is null) throw new HttpRequestException("No connection.");
+            return Task.FromResult(new HttpResponseMessage(status.Value) { Content = new StringContent(body) });
         }
     }
 }

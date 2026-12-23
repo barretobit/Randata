@@ -5,10 +5,10 @@
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/)
 [![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-10-512BD4.svg)](https://learn.microsoft.com/aspnet/core/)
-[![MySQL](https://img.shields.io/badge/MySQL-8.0+-4479A1.svg)](https://www.mysql.com/)
+[![MariaDB](https://img.shields.io/badge/MariaDB-10.11-003545.svg)](https://mariadb.org/)
 [![Yahoo Finance](https://img.shields.io/badge/Data-Yahoo_Finance-purple.svg)](https://finance.yahoo.com/)
 
-An ASP.NET Core API that tracks daily prices of stocks, indexes, ETFs, precious metals, FX pairs and cryptocurrencies. The prices come from Yahoo Finance and are stored in a MySQL database. Includes Swiss favorites like the SMI. 🇨🇭
+An ASP.NET Core API that tracks daily prices of stocks, indexes, ETFs, precious metals, FX pairs and cryptocurrencies. The prices come from Yahoo Finance and are stored in a MariaDB database. Includes Swiss favorites like the SMI. 🇨🇭
 
 All endpoints, with a form to try them, are at [randata.runasp.net/docs](https://randata.runasp.net/docs).
 
@@ -56,7 +56,7 @@ The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an
 | GET    | `/finance/history/all`              | Every stored bar. `limit` is 50,000 by default and 500,000 at most. `count`, `from` and `to` come after `data`                                 |
 | GET    | `/finance/dividends`                | Cash dividends per share of every asset, by ex-dividend date                                                                                   |
 | GET    | `/finance/overview`                 | Small summary for phones (about 70 KB): latest close, the close each horizon (`1d` to `10y`, `ytd`) starts from, 52-week range and weekly line |
-| GET    | `/finance/overview/{symbol}`        | Every daily close of one asset, as two lists                                                                                                   |
+| GET    | `/finance/overview/{symbol}`        | Every daily close and real close of one asset, as lists                                                                                        |
 | GET    | `/finance/assets`                   | Every tracked asset, by group                                                                                                                  |
 | GET    | `/finance/last-updated`             | Latest stored day of every symbol                                                                                                              |
 | GET    | `/finance/logs/all`                 | Logs of the ingestion jobs of the last 90 days, newest first                                                                                   |
@@ -65,12 +65,17 @@ The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an
 | GET    | `/finance/cache/{group}`            | The last year of `stocks`, `indexes`, `metals`, `etfs` or `cryptos`, from memory                                                               |
 | GET    | `/finance/cache/{symbol}`           | The last year of one symbol, from memory                                                                                                       |
 | GET    | `/health`                           | Whether the API is up, with its version and git commit. Does not use the database                                                              |
+| GET    | `/health/data`                      | Whether the prices are up to date, with the outdated assets. HTTP 503 when they are not. Does not use the database                             |
+
+The histories of one asset (`.../history` and `/finance/overview/{symbol}`) take `from` and `to`, for example `/finance/stocks/NVDA/history?from=2026-01-01`. Both days are included, and both are optional.
 
 The API also serves `/homes` (real-estate listings with visits and links). See `/docs` for them.
 
 ### Good to know about the prices
 
-- They are adjusted for splits and dividends.
+- **`open`, `high`, `low` and `close` are adjusted for splits and dividends.** Use them for returns and charts: `close / earlier close - 1` is the return with dividends reinvested. After every dividend, all earlier ones change.
+- **`real_close` is the close as it was traded, adjusted for splits only.** Use it for the value of a holding on a day, together with `/finance/dividends`. Adding dividends to a value made from `close` would count them twice. `high_52w` and `low_52w` of `/finance/overview` are prices as traded too.
+- The adjusted prices are calculated here, from the real ones and the dividends, in [DividendAdjustment.cs](RandataApi/Services/DividendAdjustment.cs). Yahoo sends an adjusted close too, but for London and for companies that pay in another currency, such as UBS, it takes off the dividend in the wrong unit.
 - They are in the `currency` of the asset, as Yahoo names it. `GBp` is **pence**: divide by 100 for pounds.
 - **The newest bar can still be in progress**, for example for FX pairs and cryptocurrencies. The next nightly run replaces it with the final one.
 
@@ -89,8 +94,8 @@ They need the `X-Admin-Key` header with the `AdminKey` from the settings. Withou
 | POST   | `/finance/admin/backfill-symbol?symbol=`         | Downloads the full history of any Yahoo symbol                                                   |
 | POST   | `/finance/admin/ingest-daily`                    | Runs the nightly ingestion now                                                                   |
 | POST   | `/finance/admin/backfill`                        | Downloads the full history of every tracked asset. Takes many minutes                            |
-| POST   | `/finance/admin/backfill-missing`                | Downloads the full history of the assets that lack some of it. Slow on purpose                   |
-| POST   | `/finance/admin/assets/backfill-inception-dates` | Stores the first trading day of the assets that have none yet. Slow on purpose                   |
+| POST   | `/finance/admin/backfill-missing`                | Downloads the full history of the assets that lack some of it                                    |
+| POST   | `/finance/admin/assets/backfill-inception-dates` | Stores the first trading day of the assets that have none yet                                    |
 | POST   | `/finance/admin/cache/refresh`                   | Loads the catalog and the prices from the database again                                         |
 | GET    | `/finance/admin/cache/details`                   | What the cache holds per symbol, and how much memory it takes                                    |
 | GET    | `/finance/admin/database/check`                  | Finds out why the database cannot be reached. Takes up to 35 seconds                             |
@@ -103,61 +108,73 @@ Only one of the jobs over all symbols runs at a time: `ingest-daily`, `backfill`
 | Folder                      | Content                                             |
 | --------------------------- | --------------------------------------------------- |
 | `RandataApi/Controllers`    | The endpoints                                       |
-| `RandataApi/Services`       | Yahoo downloads, price checks, caches, nightly jobs |
+| `RandataApi/Services`       | Yahoo downloads, price checks, caches, jobs         |
 | `RandataApi/Data`           | All SQL queries                                     |
 | `RandataApi/Models`         | Assets, price bars, homes                           |
 | `RandataApi/Infrastructure` | Errors, admin key, passwords                        |
 | `RandataApi.Tests`          | Tests                                               |
 | `sql`                       | Scripts that create the database tables             |
 
-## Nightly jobs
+## Nightly ingestion
 
-| Job                                                     | Time (UTC) | Setting                               |
-| ------------------------------------------------------- | ---------- | ------------------------------------- |
-| Ingestion: downloads new prices                         | 21:30      | `IngestionTimeUtc`                    |
-| Purge: deletes prices and dividends older than 10 years | 23:30      | `HistoryPurgeTimeUtc`, `HistoryYears` |
+It runs at 21:30 UTC (`IngestionTimeUtc`): after the US close and before midnight in Zürich, in winter and summer. For some hours after that midnight, Yahoo has no close for the newest bars, and they are only stored a night later.
 
-The ingestion runs after the US close and before midnight in Zürich, in winter and summer. After that midnight, Yahoo's newest bar of the European exchanges fails the price check and is only stored a night later.
+The ingestion only runs while the app is running, and the free plan stops an app that is not used for some time. So let a free monitoring service call `/health` every few minutes.
 
-The jobs only run while the app is running, and the free plan stops an app that is not used for some time:
-
-- Let a free monitoring service call `/health` every few minutes, so the app stays awake, or
-- call `POST /finance/admin/ingest-daily` when needed.
-
-A missed night loses nothing: the next ingestion continues from the last stored day.
+**A missed night is made up for.** The app asks `api_logs` every 30 minutes, and at every start, whether the last planned run has finished. If not, it runs now: up to 5 attempts, beginning with the most outdated symbols.
 
 ### What the ingestion does
 
-1. **Update:** downloads the new days of every tracked asset and every other stored symbol. The last 7 stored days are downloaded again, for late bars and corrections. Dividends and a missing currency come with the same download.
-2. **Gaps:** fills holes of more than 14 days between two bars. For cryptocurrencies, any missing day is a hole.
-3. **Adjustments:** when a split or dividend changed the earlier prices, downloads the full history of that asset again. Every asset also gets a full download once every 30 days.
-4. **Audit:** checks all stored bars and replaces wrong ones when Yahoo now has good values. Other wrong bars stay unchanged and are logged.
-5. **Logs:** deletes rows of `api_logs` older than 90 days.
+1. **Update:** downloads the new days of every tracked asset and every other stored symbol. The last 7 stored days are downloaded again, for late bars and corrections. Dividends, a missing currency and a missing first trading day come with the same download.
+2. **Full download:** once every 30 days for every symbol, which fills holes and corrects old days. Also when a split or dividend changed the earlier prices, and when a stored bar has no `real_close` yet.
+3. **Clean-up:** deletes prices and dividends older than 10 years and two weeks (`HistoryYears`), and rows of `api_logs` older than 90 days. The two weeks are there because the change over 10 years can start on a weekend or holiday.
+
+When 5 symbols in a row fail, Yahoo blocks the server or cannot be reached: the run stops and is tried again later.
 
 Every run writes a start row and a summary row to `api_logs`, visible at `/finance/logs/all`. A start row without a summary or error row means that the app stopped during the run. No rows at all means that the app was not running.
 
+**What is stored is what Yahoo has now.** Every download also deletes the stored bars of its days that Yahoo no longer confirms, for example a Sunday whose trades it added to Monday. When more than 1% of them are missing, the answer looks incomplete: nothing is deleted, and a warning is logged.
+
+### Is it still working?
+
+Let a monitoring service call `/health/data`. It answers HTTP 503 when the newest price is more than 2 days old, or when more than 10% of the assets have no price of the last 10 days. A single asset that stopped trading is only listed.
+
 ### Price checks
 
-Two kinds of bars are not stored, only logged:
+Two kinds of bars are logged and not stored, and deleted if they are stored already:
 
-- **Invalid bars:** a price is missing or not positive, or open or close lies outside low and high.
+- **Invalid bars:** a price is missing or not positive, or open or close lies outside low and high. A bar that only lacks its close is not logged: Yahoo sends it later.
 - **Spikes:** the close jumps away abnormally and comes straight back, without trades in between. A real crash with a rebound is kept, because the market traded its way down and up again.
 
-A move is abnormal above 80%, or beyond 8 standard deviations of the recent moves (at least 2%). The newest bar has no next day yet, so only the 80% limit applies to it. The next night checks it again and deletes it if it was a spike. The limits are in [PriceValidation.cs](RandataApi/Services/PriceValidation.cs).
+A move is abnormal above 80%, or beyond 8 standard deviations of the recent moves (at least 2%). The newest bar has no next day yet, so only the 80% limit applies to it. The next night checks it again. The limits are in [PriceValidation.cs](RandataApi/Services/PriceValidation.cs).
 
 ## What is kept in memory
 
 A full cache taking about 150 MB in total.
 
 - **Large answers** (overview, dividends, one document per year): prepared and compressed after every load.
-- **Last year of prices:** builds the overview and answers while the database is down.
+- **Last year of prices:** gives the latest prices, builds the overview and answers while the database is down.
 - **Everything else** is read from the database, which takes 3 to 20 ms. More cache would not be noticeable.
 
-The memory is loaded at startup, after every ingestion and after every admin download. The old data is served until the new data is ready.
+The memory is loaded at startup, after every ingestion and after every admin download. The old data is served until the new data is ready. When the database cannot be reached, the load is tried again every 30 seconds. Until the first load works, the answers are HTTP 503.
 
 Browsers keep the large answers too. They ask whether theirs is still the newest and download it only when it changed.
 
-To load the full history, request `/finance/history/year/{year}` for each year (about 1.4 MB compressed). After that, `/finance/history/range` with a recent `from` date brings only the new days.
+To load the full history, request `/finance/history/year/{year}` for each year (about 1.2 MB compressed). After that, `/finance/history/range` with a recent `from` date brings only the new days.
+
+## Database
+
+The scripts in `sql` create the tables. A database from before version 2.4.0 needs [migrate_daily_prices.sql](sql/migrate_daily_prices.sql) once, **before** the new version is deployed. The next nightly ingestion then fills in the real closes. That leaves the table about twice as large as needed: `OPTIMIZE TABLE daily_prices` on the day after makes it small again.
+
+## Tests
+
+`dotnet test` runs without a database. The tests of the SQL statements and of the whole ingestion are skipped unless `RANDATA_TEST_DATABASE` names a MariaDB or MySQL server on this computer, for example the one of XAMPP:
+
+```powershell
+$env:RANDATA_TEST_DATABASE = "Server=127.0.0.1;User ID=root"; dotnet test
+```
+
+Every test creates a database of its own from the scripts in `sql` and deletes it afterwards. Another computer than this one is refused.
 
 ## License
 

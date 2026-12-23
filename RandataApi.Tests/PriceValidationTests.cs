@@ -17,11 +17,11 @@ public sealed class PriceValidationTests
     [InlineData(double.NaN, 11, 9, 10, false)]
     [InlineData(double.PositiveInfinity, 11, 9, 10, false)]
     public void Prices_must_be_positive_and_consistent(double open, double high, double low, double close, bool expected) =>
-        Assert.Equal(expected, PriceValidation.IsValid(new PriceBar(Day, open, high, low, close, 0)));
+        Assert.Equal(expected, PriceValidation.IsValid(new PriceBar(Day, open, high, low, close, close, 0)));
 
     [Fact]
     public void A_missing_price_is_invalid() =>
-        Assert.False(PriceValidation.IsValid(new PriceBar(Day, 10, 11, 9, null, 0)));
+        Assert.False(PriceValidation.IsValid(new PriceBar(Day, 10, null, 9, 10, 10, 0)));
 
     [Theory]
     [InlineData(0.74)] // a crash after bad earnings
@@ -50,8 +50,8 @@ public sealed class PriceValidationTests
         var before = bars[89].Close!.Value;
         var crash = before * 0.88;
         var rebound = crash * 1.10;
-        bars[90] = new PriceBar(bars[90].Date, before * 0.96, before * 0.97, crash * 0.99, crash, 0);
-        bars[91] = new PriceBar(bars[91].Date, crash * 1.01, rebound * 1.01, crash * 0.995, rebound, 0);
+        bars[90] = new PriceBar(bars[90].Date, before * 0.96, before * 0.97, crash * 0.99, crash, crash, 0);
+        bars[91] = new PriceBar(bars[91].Date, crash * 1.01, rebound * 1.01, crash * 0.995, rebound, rebound, 0);
         var factor = rebound / bars[92].Close!.Value;
         for (var index = 92; index < bars.Count; index++) bars[index] = bars[index].Scale(factor);
 
@@ -85,16 +85,6 @@ public sealed class PriceValidationTests
         bars[^1] = bars[^1].Scale(factor);
 
         Assert.Equal(isSpike, PriceValidation.FindSpikes(bars).Contains(bars[^1].Date));
-    }
-
-    [Fact]
-    public void The_audit_finds_invalid_bars_and_spikes_in_date_order()
-    {
-        var bars = SampleBars.RandomWalk(150);
-        bars[60] = bars[60].Scale(1.5);
-        bars[40] = bars[40] with { Low = bars[40].High * 2 };
-
-        Assert.Equal([bars[40].Date, bars[60].Date], PriceValidation.FindSuspiciousDates(bars));
     }
 
     [Fact]

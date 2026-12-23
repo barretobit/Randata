@@ -32,7 +32,9 @@ public sealed class DocumentCache(PriceCache priceCache, IOptions<JsonOptions> j
         {
             if (documents.TryGetValue(key, out document)) return document!;
             document = Compress(await build());
-            documents.Set(key, document, new MemoryCacheEntryOptions { Size = document.Content.Length, Priority = priority });
+            // Prices loaded in the meantime: the document may be a mix of old and new ones, so it is not kept.
+            if (key.LoadedAt == priceCache.LoadedAt)
+                documents.Set(key, document, new MemoryCacheEntryOptions { Size = document.Content.Length, Priority = priority });
             return document;
         }
         finally

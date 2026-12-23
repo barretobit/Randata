@@ -44,7 +44,7 @@ public sealed class CacheController(PriceCache priceCache, AssetCatalog catalog,
     {
         if (!priceCache.Histories.TryGetValue(symbol, out var history))
             throw ApiException.NotFound($"No cached data for symbol '{symbol}'.");
-        return new { Symbol = symbol, history.Count, History = history };
+        return new { Symbol = catalog.Find(symbol)?.Symbol ?? symbol, history.Count, History = history };
     }
 
     private async Task<IActionResult> GetHistoriesAsync(string? assetType = null) =>

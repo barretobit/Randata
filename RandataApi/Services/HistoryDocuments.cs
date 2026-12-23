@@ -15,18 +15,17 @@ public sealed class HistoryDocuments(
 
     public Task<GzippedDocument> GetYearAsync(int year) => documents.GetAsync($"history_year:{year}", async () =>
     {
-        var bars = await priceStore.GetBarsBetweenAsync(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), MaxRowsPerYear + 1);
-        if (bars.Count > MaxRowsPerYear)
-            throw new ApiException(StatusCodes.Status413PayloadTooLarge, $"Year {year} exceeds the {MaxRowsPerYear:N0}-row limit.");
-
+        var count = 0;
         var symbols = new Dictionary<string, BarColumns>();
-        foreach (var bar in bars)
+        await foreach (var bar in priceStore.StreamYearAsync(year))
         {
+            if (++count > MaxRowsPerYear)
+                throw new ApiException(StatusCodes.Status413PayloadTooLarge, $"Year {year} exceeds the {MaxRowsPerYear:N0}-row limit.");
             if (!symbols.TryGetValue(bar.Symbol, out var columns))
                 symbols[bar.Symbol] = columns = new BarColumns();
             columns.Add(bar);
         }
-        return new { Year = year, bars.Count, Symbols = symbols };
+        return new { Year = year, Count = count, Symbols = symbols };
     }, CacheItemPriority.High);
 
     public Task<GzippedDocument> GetDividendsAsync() => documents.GetAsync("dividends", async () =>
@@ -46,6 +45,7 @@ public sealed class HistoryDocuments(
         public List<double?> High { get; } = [];
         public List<double?> Low { get; } = [];
         public List<double?> Close { get; } = [];
+        public List<double?> RealClose { get; } = [];
         public List<long?> Volume { get; } = [];
 
         public void Add(SymbolPriceBar bar)
@@ -55,6 +55,7 @@ public sealed class HistoryDocuments(
             High.Add(bar.High);
             Low.Add(bar.Low);
             Close.Add(bar.Close);
+            RealClose.Add(bar.RealClose);
             Volume.Add(bar.Volume);
         }
     }

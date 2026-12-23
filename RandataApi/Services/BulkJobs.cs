@@ -10,31 +10,39 @@ public sealed class JobAlreadyRunningException(string jobName)
 
 public sealed record SymbolResult(string Symbol, int RowsWritten, string? Error = null);
 
-/// <summary>The jobs over every symbol. Only one runs at a time.</summary>
+/// <summary>
+/// The jobs over every symbol. Only one runs at a time, and it stops when the app shuts down.
+/// Afterwards the new prices are loaded into memory, also after a failure: some symbols may be updated.
+/// </summary>
 public sealed class BulkJobs(
-    SymbolIngestion ingestion, HistoryAudit audit, YahooClient yahoo, PriceStore priceStore, DividendStore dividendStore,
-    AssetStore assetStore, LogStore logStore, JobLog jobLog, IOptions<RandataOptions> options, ILogger<BulkJobs> logger) : IDisposable
+    SymbolIngestion ingestion, YahooClient yahoo, PriceStore priceStore, DividendStore dividendStore, AssetStore assetStore,
+    LogStore logStore, JobLog jobLog, DataLoader dataLoader, IHostApplicationLifetime lifetime, IOptions<RandataOptions> options,
+    ILogger<BulkJobs> logger) : IDisposable
 {
+    /// <summary>Then Yahoo blocks the server or cannot be reached: to go on would take hours and make a block longer.</summary>
+    private const int MaxFailuresInARow = 5;
+
     private readonly RandataOptions options = options.Value;
+    private readonly CancellationToken stopping = lifetime.ApplicationStopping;
     private readonly SemaphoreSlim jobLock = new(1, 1);
 
     public Task<List<SymbolResult>> BackfillAllAsync() => RunAloneAsync("full backfill", async () =>
     {
         var assets = await assetStore.GetAllAsync();
-        return await ForEachSymbolAsync(assets.Select(asset => asset.Symbol), options.BackfillPace,
-            symbol => ingestion.BackfillAsync(symbol, options.BackfillPace.RetryBaseSeconds));
+        return await ForEachSymbolAsync(
+            assets.Select(asset => asset.Symbol), options.BackfillPace, symbol => ingestion.BackfillAsync(symbol, stopping));
     });
 
     public Task<List<SymbolResult>> BackfillMissingAsync() => RunAloneAsync("missing-history backfill", async () =>
     {
         var assets = await assetStore.GetAllAsync();
-        var coverage = (await priceStore.GetCoverageAsync()).ToDictionary(entry => entry.Symbol);
+        var coverage = (await priceStore.GetCoverageAsync()).ToDictionary(entry => entry.Symbol, StringComparer.OrdinalIgnoreCase);
         var windowStart = SymbolIngestion.FirstDayOfHistory(UtcClock.Today, options.HistoryYears);
         var incomplete = assets.Where(asset =>
             !HasFullHistory(asset, coverage.GetValueOrDefault(asset.Symbol), windowStart, options.HistoryGraceDays)).ToList();
         logger.LogInformation("{Incomplete} of {Total} tracked assets lack history.", incomplete.Count, assets.Count);
-        return await ForEachSymbolAsync(incomplete.Select(asset => asset.Symbol), options.SlowBackfillPace,
-            symbol => ingestion.BackfillAsync(symbol, options.SlowBackfillPace.RetryBaseSeconds));
+        return await ForEachSymbolAsync(
+            incomplete.Select(asset => asset.Symbol), options.BackfillPace, symbol => ingestion.BackfillAsync(symbol, stopping));
     });
 
     /// <summary>Per symbol the date, null when Yahoo has none, or "ERROR: ...".</summary>
@@ -44,16 +52,15 @@ public sealed class BulkJobs(
         var assets = await assetStore.GetAllAsync();
         foreach (var symbol in assets.Where(asset => asset.InceptionDate is null).Select(asset => asset.Symbol))
         {
-            if (results.Count > 0) await options.SlowBackfillPace.WaitAsync();
+            if (results.Count > 0) await options.BackfillPace.WaitAsync(stopping);
             try
             {
                 var today = UtcClock.Today;
-                var history = await yahoo.DownloadAsync(symbol, today.AddDays(-7), today, options.SlowBackfillPace.RetryBaseSeconds);
-                if (history.Details.FirstTradeDate is { } inceptionDate)
-                    await assetStore.SetInceptionDateIfMissingAsync(symbol, inceptionDate);
-                results[symbol] = history.Details.FirstTradeDate?.ToString("yyyy-MM-dd");
+                var details = (await yahoo.DownloadAsync(symbol, today.AddDays(-7), today, stopping)).Details;
+                await assetStore.FillMissingDetailsAsync(symbol, details.Currency, details.FirstTradeDate);
+                results[symbol] = details.FirstTradeDate?.ToString("yyyy-MM-dd");
             }
-            catch (Exception error)
+            catch (Exception error) when (error is not OperationCanceledException)
             {
                 results[symbol] = "ERROR: " + error.Message;
             }
@@ -65,30 +72,24 @@ public sealed class BulkJobs(
     public Task<List<SymbolResult>> IngestDailyAsync() => RunAloneAsync("daily ingestion", async () =>
     {
         var stopwatch = Stopwatch.StartNew();
-        await jobLog.InfoAsync("Daily ingestion started.");
+        await jobLog.InfoAsync($"{LogStore.IngestionStarted}.");
         try
         {
             var results = await UpdateEverySymbolAsync();
-            var auditResult = await audit.RunAsync((await priceStore.GetCoverageAsync()).Select(entry => entry.Symbol));
-            await jobLog.WriteAsync(Summarize(results, auditResult, stopwatch.Elapsed));
-            await logStore.DeleteOldAsync();
+            var removedRows = await DeleteOldRowsAsync();
+            await jobLog.WriteAsync(Summarize(results, removedRows, stopwatch.Elapsed));
             return results;
+        }
+        catch (OperationCanceledException)
+        {
+            await jobLog.WarningAsync($"Daily ingestion stopped after {Minutes(stopwatch.Elapsed)}: the app shuts down.");
+            throw;
         }
         catch (Exception error)
         {
             await jobLog.ErrorAsync($"Daily ingestion failed after {Minutes(stopwatch.Elapsed)}", error, duration: stopwatch.Elapsed);
             throw;
         }
-    });
-
-    public Task PurgeOldHistoryAsync() => RunAloneAsync("history purge", async () =>
-    {
-        var cutoff = SymbolIngestion.FirstDayOfHistory(UtcClock.Today, options.HistoryYears);
-        var removedBars = await priceStore.DeleteBarsBeforeAsync(cutoff);
-        await jobLog.InfoAsync($"History purge deleted {removedBars} price bars dated before {cutoff:yyyy-MM-dd}.");
-        var removedDividends = await dividendStore.DeleteBeforeAsync(cutoff);
-        await jobLog.InfoAsync($"History purge deleted {removedDividends} dividends dated before {cutoff:yyyy-MM-dd}.");
-        return removedBars + removedDividends;
     });
 
     public void Dispose() => jobLock.Dispose();
@@ -101,7 +102,7 @@ public sealed class BulkJobs(
         return coverage.FirstDate <= expectedStart.AddDays(graceDays);
     }
 
-    public static ApiLogEntry Summarize(IReadOnlyCollection<SymbolResult> results, AuditResult audit, TimeSpan duration)
+    public static ApiLogEntry Summarize(IReadOnlyCollection<SymbolResult> results, int removedRows, TimeSpan duration)
     {
         var failedSymbols = results.Where(result => result.Error is not null).Select(result => result.Symbol).Order(StringComparer.Ordinal).ToList();
         var rowsWritten = results.Sum(result => result.RowsWritten);
@@ -109,8 +110,8 @@ public sealed class BulkJobs(
         return new ApiLogEntry(
             failedSymbols.Count > 0 ? "WARNING" : "INFO",
             "ingestion",
-            $"Daily ingestion finished in {Minutes(duration)}: {results.Count} symbols, {rowsWritten} rows written, {failures}; "
-            + $"history audit repaired {audit.Repaired}, {audit.Unresolved} unresolved, {audit.Deferred} deferred.")
+            $"{LogStore.IngestionFinished} in {Minutes(duration)}: {results.Count} symbols, {rowsWritten} rows written, {failures}; "
+            + $"{removedRows} old rows deleted.")
         {
             DurationMs = (long)duration.TotalMilliseconds,
             RowsWritten = rowsWritten,
@@ -121,39 +122,52 @@ public sealed class BulkJobs(
     private async Task<List<SymbolResult>> UpdateEverySymbolAsync()
     {
         var assets = await assetStore.GetAllAsync();
-        var coverage = await priceStore.GetCoverageAsync();
-        var gaps = (await priceStore.GetHistoryGapsAsync(options.MarketGapDays)).ToLookup(gap => gap.Symbol);
+        var lastDates = (await priceStore.GetCoverageAsync())
+            .ToDictionary(entry => entry.Symbol, entry => entry.LastDate, StringComparer.OrdinalIgnoreCase);
+        var symbolsWithoutRealClose = (await priceStore.GetSymbolsWithoutRealCloseAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var today = UtcClock.Today;
 
         // Also symbols that are stored but not tracked (added with /finance/admin/backfill-symbol).
-        var symbols = assets.Select(asset => asset.Symbol).Union(coverage.Select(entry => entry.Symbol));
-        return await ForEachSymbolAsync(symbols, options.IngestionPace, async symbol =>
-        {
-            // Once per cycle the full history is downloaded again, to pick up corrections of old days.
-            if (Rotation.IsDue(symbol, today, options.AuditCycleDays)) return await ingestion.BackfillAsync(symbol);
-
-            var rowsWritten = 0;
-            foreach (var gap in gaps[symbol])
-                rowsWritten += await ingestion.DownloadAndStoreAsync(symbol, gap.Start, gap.End);
-            return rowsWritten + await ingestion.UpdateAsync(symbol);
-        });
+        // The most outdated first, so a run after an interrupted one continues where that one stopped.
+        var symbols = assets.Select(asset => asset.Symbol)
+            .Union(lastDates.Keys, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(symbol => lastDates.GetValueOrDefault(symbol));
+        // Once per cycle the full history is downloaded again. This fills holes and corrects old days.
+        return await ForEachSymbolAsync(symbols, options.IngestionPace, symbol =>
+            Rotation.IsDue(symbol, today, options.FullDownloadCycleDays) || symbolsWithoutRealClose.Contains(symbol)
+                ? ingestion.BackfillAsync(symbol, stopping)
+                : ingestion.UpdateAsync(symbol, stopping));
     }
 
-    /// <summary>A symbol that fails does not stop the others.</summary>
+    private async Task<int> DeleteOldRowsAsync()
+    {
+        var cutoff = SymbolIngestion.FirstDayOfHistory(UtcClock.Today, options.HistoryYears);
+        return await priceStore.DeleteBarsBeforeAsync(cutoff)
+            + await dividendStore.DeleteBeforeAsync(cutoff)
+            + await logStore.DeleteOldAsync();
+    }
+
+    /// <summary>A symbol that fails does not stop the others. Many failures in a row do.</summary>
     private async Task<List<SymbolResult>> ForEachSymbolAsync(IEnumerable<string> symbols, Pace pace, Func<string, Task<int>> action)
     {
         var results = new List<SymbolResult>();
+        var failuresInARow = 0;
         foreach (var symbol in symbols)
         {
-            if (results.Count > 0) await pace.WaitAsync();
+            if (results.Count > 0) await pace.WaitAsync(stopping);
             try
             {
                 results.Add(new SymbolResult(symbol, await action(symbol)));
+                failuresInARow = 0;
             }
-            catch (Exception error)
+            catch (Exception error) when (error is not OperationCanceledException)
             {
                 await jobLog.ErrorAsync($"Failed to fetch/store {symbol}", error, symbol);
                 results.Add(new SymbolResult(symbol, 0, "ERROR: " + error.Message));
+                // A symbol that Yahoo does not know says nothing about the others.
+                if (error is YahooException { SymbolNotFound: true }) continue;
+                if (++failuresInARow == MaxFailuresInARow)
+                    throw new YahooException($"stopped after {MaxFailuresInARow} failures in a row, the last one: {error.Message}");
             }
         }
         return results;
@@ -169,6 +183,7 @@ public sealed class BulkJobs(
         }
         finally
         {
+            if (!stopping.IsCancellationRequested) await dataLoader.LoadAsync();
             jobLock.Release();
         }
     }

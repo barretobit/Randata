@@ -9,6 +9,13 @@ public sealed record ApiLogEntry(string Level, string Logger, string Message)
     public string? Exception { get; init; }
 }
 
+/// <summary>How many ingestions started and finished since a moment.</summary>
+public sealed record IngestionRuns
+{
+    public long Started { get; init; }
+    public long Finished { get; init; }
+}
+
 public sealed record ApiLogRow
 {
     public long Id { get; init; }

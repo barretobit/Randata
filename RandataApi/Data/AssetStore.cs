@@ -51,25 +51,19 @@ public sealed class AssetStore(Database database)
             new { asset.Symbol, asset.Name, properties = JsonSerializer.Serialize(asset.Properties) });
     }
 
-    public async Task<bool> SetCurrencyIfMissingAsync(string symbol, string currency)
-    {
-        await using var connection = await database.OpenAsync();
-        var changedRows = await connection.ExecuteAsync(
-            """
-            UPDATE assets
-            SET properties = JSON_SET(COALESCE(properties, '{}'), '$.currency', @currency)
-            WHERE symbol = @symbol AND JSON_EXTRACT(COALESCE(properties, '{}'), '$.currency') IS NULL
-            """,
-            new { symbol, currency });
-        return changedRows > 0;
-    }
-
-    public async Task SetInceptionDateIfMissingAsync(string symbol, DateOnly inceptionDate)
+    /// <summary>Never overwrites a stored value.</summary>
+    public async Task FillMissingDetailsAsync(string symbol, string? currency, DateOnly? inceptionDate)
     {
         await using var connection = await database.OpenAsync();
         await connection.ExecuteAsync(
-            "UPDATE assets SET inception_date = @inceptionDate WHERE symbol = @symbol AND inception_date IS NULL",
-            new { symbol, inceptionDate });
+            """
+            UPDATE assets
+            SET inception_date = COALESCE(inception_date, @inceptionDate),
+                properties = IF(@currency IS NULL OR JSON_EXTRACT(properties, '$.currency') IS NOT NULL,
+                                properties, JSON_SET(COALESCE(properties, '{}'), '$.currency', @currency))
+            WHERE symbol = @symbol
+            """,
+            new { symbol, currency, inceptionDate });
     }
 
     private sealed record Row

@@ -6,9 +6,10 @@ namespace RandataApi.Data;
 
 public sealed class PriceStore(Database database)
 {
-    private const string BarColumns = "symbol, date, open, high, low, close, volume";
+    private const string BarColumns = "symbol, date, open, high, low, close, real_close, volume";
 
-    private const int RowsPerInsert = 1000;
+    /// <summary>With 1000, a full download of every symbol takes 50 MB more memory: long SQL texts are freed late.</summary>
+    private const int RowsPerInsert = 250;
 
     public async Task<PriceBar?> GetLatestBarAsync(string symbol)
     {
@@ -21,20 +22,21 @@ public sealed class PriceStore(Database database)
     {
         if (symbols.Count == 0) return [];
         var bars = await ReadBarsAsync(
-            """
-            SELECT p.symbol, p.date, p.open, p.high, p.low, p.close, p.volume
-            FROM daily_prices p
-            JOIN (SELECT symbol, MAX(date) AS max_date FROM daily_prices WHERE symbol IN @symbols GROUP BY symbol) newest
-              ON p.symbol = newest.symbol AND p.date = newest.max_date
+            $"""
+            SELECT {BarColumns} FROM daily_prices
+            JOIN (SELECT symbol, MAX(date) AS date FROM daily_prices WHERE symbol IN @symbols GROUP BY symbol) newest
+            USING (symbol, date)
             """,
             new { symbols });
         return bars.ToDictionary(bar => bar.Symbol, bar => bar.ToPriceBar());
     }
 
-    public async Task<List<PriceBar>> GetHistoryAsync(string symbol)
+    /// <summary>Oldest first, both days included. Without them: the full history.</summary>
+    public async Task<List<PriceBar>> GetHistoryAsync(string symbol, DateOnly? from = null, DateOnly? to = null)
     {
         var bars = await ReadBarsAsync(
-            $"SELECT {BarColumns} FROM daily_prices WHERE symbol = @symbol ORDER BY date", new { symbol });
+            $"SELECT {BarColumns} FROM daily_prices WHERE symbol = @symbol AND date BETWEEN @from AND @to ORDER BY date",
+            new { symbol, from = from ?? DateOnly.MinValue, to = to ?? DateOnly.MaxValue });
         return bars.ConvertAll(bar => bar.ToPriceBar());
     }
 
@@ -42,6 +44,11 @@ public sealed class PriceStore(Database database)
         ReadBarsAsync(
             $"SELECT {BarColumns} FROM daily_prices WHERE date BETWEEN @from AND @to ORDER BY symbol, date LIMIT @limit",
             new { from, to, limit });
+
+    public IAsyncEnumerable<SymbolPriceBar> StreamYearAsync(int year) =>
+        StreamBarsAsync(
+            $"SELECT {BarColumns} FROM daily_prices WHERE date BETWEEN @from AND @to ORDER BY symbol, date",
+            new { from = new DateOnly(year, 1, 1), to = new DateOnly(year, 12, 31) });
 
     /// <summary>Row by row, so the whole table is never in memory.</summary>
     public IAsyncEnumerable<SymbolPriceBar> StreamAllBarsAsync(int limit) =>
@@ -56,6 +63,12 @@ public sealed class PriceStore(Database database)
         var rows = await connection.QueryAsync<HistoryCoverage>(
             "SELECT symbol, MIN(date) AS FirstDate, MAX(date) AS LastDate FROM daily_prices GROUP BY symbol ORDER BY symbol");
         return rows.AsList();
+    }
+
+    public async Task<List<string>> GetSymbolsWithoutRealCloseAsync()
+    {
+        await using var connection = await database.OpenAsync();
+        return (await connection.QueryAsync<string>("SELECT DISTINCT symbol FROM daily_prices WHERE real_close IS NULL")).AsList();
     }
 
     public async Task<DateOnly?> GetLatestDateAsync(string symbol)
@@ -83,33 +96,6 @@ public sealed class PriceStore(Database database)
         return bars.Count > 0 ? bars[0].ToPriceBar() : null;
     }
 
-    public async Task<List<PriceBar>> GetBarsFromAsync(string symbol, DateOnly start)
-    {
-        var bars = await ReadBarsAsync(
-            $"SELECT {BarColumns} FROM daily_prices WHERE symbol = @symbol AND date >= @start ORDER BY date", new { symbol, start });
-        return bars.ConvertAll(bar => bar.ToPriceBar());
-    }
-
-    /// <summary>Crypto trades every day, so any missing day is a gap.</summary>
-    public async Task<List<HistoryGap>> GetHistoryGapsAsync(int marketGapDays)
-    {
-        await using var connection = await database.OpenAsync();
-        var rows = await connection.QueryAsync<HistoryGap>(
-            """
-            SELECT gaps.symbol, DATE_ADD(gaps.previous_date, INTERVAL 1 DAY) AS Start, gaps.next_date AS End
-            FROM (
-                SELECT symbol, date AS previous_date, LEAD(date) OVER (PARTITION BY symbol ORDER BY date) AS next_date
-                FROM daily_prices
-            ) gaps
-            LEFT JOIN assets a ON a.symbol = gaps.symbol
-            WHERE gaps.next_date IS NOT NULL
-              AND DATEDIFF(gaps.next_date, gaps.previous_date) > CASE WHEN a.asset_type = 'crypto' THEN 1 ELSE @marketGapDays END
-            ORDER BY gaps.symbol, gaps.previous_date
-            """,
-            new { marketGapDays });
-        return rows.AsList();
-    }
-
     public async Task SaveBarsAsync(string symbol, IReadOnlyCollection<PriceBar> bars)
     {
         if (bars.Count == 0) return;
@@ -127,16 +113,18 @@ public sealed class PriceStore(Database database)
                 parameters.Add($"high{row}", bar.High);
                 parameters.Add($"low{row}", bar.Low);
                 parameters.Add($"close{row}", bar.Close);
+                parameters.Add($"realClose{row}", bar.RealClose);
                 parameters.Add($"volume{row}", bar.Volume);
-                rows.Add($"(@symbol, @date{row}, @open{row}, @high{row}, @low{row}, @close{row}, @volume{row})");
+                rows.Add($"(@symbol, @date{row}, @open{row}, @high{row}, @low{row}, @close{row}, @realClose{row}, @volume{row})");
             }
-            await connection.ExecuteAsync(
+            // Not cached: Dapper would keep one long SQL text for every number of rows.
+            await connection.ExecuteAsync(new CommandDefinition(
                 $"""
                 INSERT INTO daily_prices ({BarColumns}) VALUES {string.Join(", ", rows)}
                 ON DUPLICATE KEY UPDATE open = VALUES(open), high = VALUES(high), low = VALUES(low),
-                                        close = VALUES(close), volume = VALUES(volume)
+                                        close = VALUES(close), real_close = VALUES(real_close), volume = VALUES(volume)
                 """,
-                parameters, transaction);
+                parameters, transaction, flags: CommandFlags.NoCache));
         }
         await transaction.CommitAsync();
     }
@@ -172,13 +160,9 @@ public sealed class PriceStore(Database database)
     }
 
     // Reads by position: same order as BarColumns.
-    private static SymbolPriceBar ReadBar(DbDataReader reader)
-    {
-        return new SymbolPriceBar(
-            reader.GetString(0), reader.GetFieldValue<DateOnly>(1),
-            Price(2), Price(3), Price(4), Price(5),
-            reader.IsDBNull(6) ? null : reader.GetInt64(6));
-
-        double? Price(int column) => reader.IsDBNull(column) ? null : (double)reader.GetDecimal(column);
-    }
+    private static SymbolPriceBar ReadBar(DbDataReader reader) => new(
+        reader.GetString(0), reader.GetFieldValue<DateOnly>(1),
+        reader.GetDouble(2), reader.GetDouble(3), reader.GetDouble(4), reader.GetDouble(5),
+        reader.IsDBNull(6) ? null : reader.GetDouble(6),
+        reader.GetInt64(7));
 }

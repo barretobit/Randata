@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using RandataApi.Models;
 using RandataApi.Services;
 
@@ -49,6 +50,17 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     public async Task Health_answers_the_head_requests_of_monitoring_services()
     {
         using var request = new HttpRequestMessage(HttpMethod.Head, "/health");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Data_health_is_ok_with_current_prices()
+    {
+        var answer = await GetAsync("/health/data");
+
+        Assert.Equal("ok", answer.GetProperty("status").GetString());
+        Assert.Equal($"{today:yyyy-MM-dd}", answer.GetProperty("newest_date").GetString());
+        using var request = new HttpRequestMessage(HttpMethod.Head, "/health/data");
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
     }
 
@@ -101,6 +113,10 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
 
         Assert.Equal("cache", answer.GetProperty("source").GetString());
         Assert.Equal(3, answer.GetProperty("close").GetArrayLength());
+        Assert.Equal(3, answer.GetProperty("real_close").GetArrayLength());
+
+        var period = await GetAsync($"/finance/overview/GC=F?from={today.AddDays(-2):yyyy-MM-dd}&to={today.AddDays(-1):yyyy-MM-dd}");
+        Assert.Equal("[104]", period.GetProperty("real_close").GetRawText());
     }
 
     [Fact]
@@ -139,6 +155,25 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     }
 
     [Theory]
+    [InlineData("/finance/metals")]
+    [InlineData("/finance/metals/GOLD")]
+    [InlineData("/finance/symbol/gc=f")]
+    public async Task The_latest_prices_need_no_database(string path)
+    {
+        var answer = await GetAsync(path);
+        var asset = answer.ValueKind == JsonValueKind.Array ? answer[0] : answer;
+
+        Assert.Equal("GC=F", asset.GetProperty("symbol").GetString());
+        Assert.Equal(105.5, asset.GetProperty("latest").GetProperty("close").GetDouble());
+    }
+
+    [Theory]
+    [InlineData("/finance/cache/gc=f")]
+    [InlineData("/finance/overview/gc=f")]
+    public async Task Upper_and_lower_case_do_not_matter_in_a_symbol(string path) =>
+        Assert.Equal("GC=F", (await GetAsync(path)).GetProperty("symbol").GetString());
+
+    [Theory]
     [InlineData("/finance/last-updated")]
     [InlineData("/finance/dividends")]
     [InlineData("/finance/history/all")]
@@ -158,6 +193,8 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     [InlineData("/finance/cache/NOPE", 404, "No cached data for symbol 'NOPE'.")]
     [InlineData("/finance/metals/tin", 404, "Precious metal 'tin' not tracked.")]
     [InlineData("/finance/history/range?from=2026-02-01&to=2026-01-01", 400, "'from' must be less than or equal to 'to'.")]
+    [InlineData("/finance/overview/GC=F?from=2026-02-01&to=2026-01-01", 400, "'from' must be less than or equal to 'to'.")]
+    [InlineData("/finance/metals/gold/history?from=2026-02-01&to=2026-01-01", 400, "'from' must be less than or equal to 'to'.")]
     [InlineData("/nothing-here", 404, "Not Found")]
     public async Task Errors_have_a_detail(string path, int statusCode, string detail)
     {
@@ -171,6 +208,7 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     [Theory]
     [InlineData("/finance/history/range?from=2026-02-01")]
     [InlineData("/finance/history/range?from=x&to=y")]
+    [InlineData("/finance/metals/gold/history?from=x")]
     [InlineData("/finance/history/all?limit=0")]
     [InlineData("/finance/history/year/1200")]
     [InlineData("/homes")]
@@ -214,4 +252,37 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     }
 
     private Task<JsonElement> GetAsync(string path) => client.GetFromJsonAsync<JsonElement>(path);
+}
+
+public sealed class SettingsTests
+{
+    [Theory]
+    [InlineData("Randata:HistoryYears", "0")]
+    [InlineData("Randata:FullDownloadCycleDays", "0")]
+    public void A_dangerous_setting_stops_the_start(string setting, string value)
+    {
+        using var factory = new ApiTests.ApiFactory().WithWebHostBuilder(builder => builder.UseSetting(setting, value));
+        Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+    }
+}
+
+/// <summary>An API that has not reached its database yet. Empty answers would look as if nothing were tracked.</summary>
+public sealed class NotLoadedApiTests(ApiTests.ApiFactory factory) : IClassFixture<ApiTests.ApiFactory>
+{
+    [Theory]
+    [InlineData("/finance/assets")]
+    [InlineData("/finance/stocks")]
+    [InlineData("/finance/stocks/NVDA")]
+    [InlineData("/finance/overview")]
+    [InlineData("/finance/overview/NVDA")]
+    [InlineData("/finance/cache/all")]
+    [InlineData("/health/data")]
+    public async Task Before_the_first_load_the_answer_is_503(string path) =>
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await factory.CreateClient().GetAsync(path)).StatusCode);
+
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/finance/cache/status")]
+    public async Task The_status_is_always_there(string path) =>
+        Assert.Equal(HttpStatusCode.OK, (await factory.CreateClient().GetAsync(path)).StatusCode);
 }

@@ -12,9 +12,20 @@ public sealed class PriceCache(PriceStore priceStore, IOptions<RandataOptions> o
     // Replaced as a whole on every load, so a request never sees a half-loaded cache.
     private volatile Snapshot snapshot = new(new Dictionary<string, List<PriceBar>>(), null);
 
-    public IReadOnlyDictionary<string, List<PriceBar>> Histories => snapshot.Histories;
+    public bool IsLoaded => LoadedAt is not null;
 
     public DateTimeOffset? LoadedAt => snapshot.LoadedAt;
+
+    /// <summary>By symbol, oldest bar first, never an empty list. Upper and lower case do not matter in a symbol.</summary>
+    public IReadOnlyDictionary<string, List<PriceBar>> Histories
+    {
+        get
+        {
+            var (histories, loadedAt) = snapshot;
+            // An empty answer would look as if there were no prices.
+            return loadedAt is null ? throw new DatabaseUnavailableException("The prices are not loaded yet.") : histories;
+        }
+    }
 
     public DateOnly WindowStart => UtcClock.Today.AddDays(-365 * options.Value.CacheHistoryYears);
 
@@ -42,7 +53,7 @@ public sealed class PriceCache(PriceStore priceStore, IOptions<RandataOptions> o
     }
 
     public void Load(IReadOnlyDictionary<string, List<PriceBar>> histories) =>
-        snapshot = new Snapshot(histories, DateTimeOffset.UtcNow);
+        snapshot = new Snapshot(new Dictionary<string, List<PriceBar>>(histories, StringComparer.OrdinalIgnoreCase), DateTimeOffset.UtcNow);
 
     public object Status()
     {

@@ -74,13 +74,6 @@ public static class PriceValidation
         return spikes;
     }
 
-    public static List<DateOnly> FindSuspiciousDates(IReadOnlyCollection<PriceBar> bars)
-    {
-        var validBars = bars.Where(IsValid).ToList();
-        var invalidDates = bars.Where(bar => !IsValid(bar)).Select(bar => bar.Date);
-        return [.. invalidDates.Concat(FindSpikes(validBars)).Order()];
-    }
-
     public static double Median(IEnumerable<double> values)
     {
         var sorted = values.Order().ToArray();

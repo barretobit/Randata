@@ -8,37 +8,38 @@ using RandataApi.Services;
 
 namespace RandataApi.Controllers;
 
-public sealed record AddAssetRequest([Required] string Symbol, string? Name, string? AssetType, Dictionary<string, JsonElement>? Properties);
+public sealed record AddAssetRequest(
+    [Required, MaxLength(AssetEditor.MaxSymbolLength)] string Symbol, [MaxLength(AssetEditor.MaxNameLength)] string? Name,
+    string? AssetType, Dictionary<string, JsonElement>? Properties);
 
-public sealed record OnboardAssetRequest([Required] string Symbol, string? Name, string? AssetType);
+public sealed record OnboardAssetRequest(
+    [Required, MaxLength(AssetEditor.MaxSymbolLength)] string Symbol, [MaxLength(AssetEditor.MaxNameLength)] string? Name,
+    string? AssetType);
 
-public sealed record UpdateAssetRequest([MaxLength(100)] string? Name, Dictionary<string, JsonElement>? Properties);
+public sealed record UpdateAssetRequest([MaxLength(AssetEditor.MaxNameLength)] string? Name, Dictionary<string, JsonElement>? Properties);
 
 [ApiController]
 [RequireAdminKey]
 [Route("finance")]
 public sealed class AdminController(
-    AssetCatalog catalog, PriceCache priceCache, DataLoader dataLoader, AssetStore assetStore, PriceStore priceStore,
-    LogStore logStore, YahooClient yahoo, SymbolIngestion ingestion, BulkJobs bulkJobs, ConnectionCheck connectionCheck) : ControllerBase
+    AssetEditor assetEditor, PriceCache priceCache, DataLoader dataLoader, AssetStore assetStore, PriceStore priceStore,
+    LogStore logStore, SymbolIngestion ingestion, BulkJobs bulkJobs, ConnectionCheck connectionCheck) : ControllerBase
 {
-    // A property with one of these names would hide the asset's own field.
-    private static readonly string[] ReservedPropertyNames = ["symbol", "name"];
-
     /// <summary>List assets</summary>
     [HttpGet("admin/assets")]
     public async Task<object> GetAssets() => new { Assets = await assetStore.GetAllAsync() };
 
     /// <summary>Check symbol on Yahoo</summary>
     [HttpGet("admin/assets/check")]
-    public async Task<object> CheckSymbol([Required] string symbol)
+    public async Task<object> CheckSymbol([Required] string symbol, CancellationToken cancellationToken)
     {
         YahooHistory? history = null;
         string? note = null;
         try
         {
-            history = await DownloadLastWeekAsync(symbol);
+            history = await assetEditor.DownloadLastWeekAsync(symbol, cancellationToken);
         }
-        catch (YahooException error)
+        catch (YahooException error) when (error.SymbolNotFound)
         {
             note = error.Message;
         }
@@ -59,18 +60,14 @@ public sealed class AdminController(
 
     /// <summary>Add asset</summary>
     [HttpPost("admin/assets")]
-    public async Task<Asset> AddAsset(AddAssetRequest request)
-    {
-        var asset = await AddToCatalogAsync(request.Symbol, request.Name, request.AssetType, request.Properties);
-        await catalog.LoadAsync();
-        return asset;
-    }
+    public Task<Asset> AddAsset(AddAssetRequest request) =>
+        assetEditor.AddAsync(request.Symbol, request.Name, request.AssetType, request.Properties);
 
     /// <summary>Add asset with history</summary>
     [HttpPost("admin/assets/onboard")]
     public async Task<object> OnboardAsset(OnboardAssetRequest request)
     {
-        var asset = await AddToCatalogAsync(request.Symbol, request.Name, request.AssetType);
+        var asset = await assetEditor.AddAsync(request.Symbol, request.Name, request.AssetType);
         int rowsWritten;
         try
         {
@@ -78,7 +75,6 @@ public sealed class AdminController(
         }
         catch (Exception error)
         {
-            await catalog.LoadAsync();
             throw new ApiException(StatusCodes.Status502BadGateway,
                 $"Asset '{asset.Symbol}' was added, but the history backfill failed: {error.Message}. "
                 + $"Retry via POST /finance/admin/assets/{asset.Symbol}/backfill.");
@@ -90,22 +86,8 @@ public sealed class AdminController(
     /// <summary>Update asset</summary>
     /// <remarks>A property set to null is removed.</remarks>
     [HttpPatch("admin/assets/{symbol}")]
-    public async Task<Asset> UpdateAsset(string symbol, UpdateAssetRequest request)
-    {
-        var name = request.Name?.Trim();
-        var changes = request.Properties ?? [];
-        if (name == "") throw ApiException.Unprocessable("The name cannot be blank.");
-        if (ReservedPropertyNames.Any(changes.ContainsKey))
-            throw ApiException.Unprocessable("Properties cannot be named symbol or name: set the name with the `name` field.");
-        if (name is null && changes.Count == 0)
-            throw ApiException.Unprocessable("Nothing to change: send a `name` and/or `properties`.");
-
-        var asset = await GetTrackedAssetAsync(symbol);
-        var updated = asset with { Name = name ?? asset.Name, Properties = MergeProperties(asset.Properties, changes) };
-        await assetStore.UpdateAsync(updated);
-        await catalog.LoadAsync();
-        return updated;
-    }
+    public Task<Asset> UpdateAsset(string symbol, UpdateAssetRequest request) =>
+        assetEditor.UpdateAsync(symbol, request.Name, request.Properties ?? []);
 
     /// <summary>Download symbol history</summary>
     [HttpPost("admin/backfill-symbol")]
@@ -126,8 +108,8 @@ public sealed class AdminController(
     [HttpPost("admin/assets/{symbol}/backfill")]
     public async Task<object> BackfillAsset(string symbol)
     {
-        await GetTrackedAssetAsync(symbol);
-        return await BackfillSymbol(symbol);
+        var asset = await assetEditor.GetAsync(symbol);
+        return await BackfillSymbol(asset.Symbol);
     }
 
     /// <summary>Download all histories</summary>
@@ -188,60 +170,13 @@ public sealed class AdminController(
     [HttpGet("admin/database/check")]
     public Task<object> CheckDatabase() => connectionCheck.RunAsync();
 
-    public static Dictionary<string, JsonElement> MergeProperties(
-        Dictionary<string, JsonElement> current, Dictionary<string, JsonElement> changes)
-    {
-        var merged = new Dictionary<string, JsonElement>(current);
-        foreach (var (property, value) in changes)
-        {
-            if (value.ValueKind == JsonValueKind.Null) merged.Remove(property);
-            else merged[property] = value;
-        }
-        return merged;
-    }
-
-    private async Task<Asset> AddToCatalogAsync(
-        string symbol, string? name, string? assetType, Dictionary<string, JsonElement>? properties = null)
-    {
-        if (assetType is not null && !AssetTypes.Groups.ContainsKey(assetType))
-            throw ApiException.Unprocessable(
-                $"Invalid asset_type '{assetType}'. Must be one of {string.Join(", ", AssetTypes.Groups.Keys)}.");
-        if (await assetStore.GetAsync(symbol) is not null) throw AlreadyTracked(symbol);
-
-        YahooSymbolDetails details;
-        try
-        {
-            details = (await DownloadLastWeekAsync(symbol)).Details;
-        }
-        catch (YahooException error) when (error.SymbolNotFound)
-        {
-            throw ApiException.Unprocessable($"Symbol '{symbol}' was not found on Yahoo Finance.");
-        }
-        assetType ??= details.AssetType ?? throw ApiException.Unprocessable(
-            $"Could not infer an asset category for '{symbol}'. Provide an explicit asset_type.");
-        properties ??= [];
-        if (details.Currency is not null)
-            properties.TryAdd("currency", JsonSerializer.SerializeToElement(details.Currency));
-
-        var asset = new Asset(symbol, name ?? details.Name ?? symbol, assetType, properties, details.FirstTradeDate);
-        return await assetStore.AddAsync(asset) ? asset : throw AlreadyTracked(symbol);
-    }
-
-    private Task<YahooHistory> DownloadLastWeekAsync(string symbol) =>
-        yahoo.DownloadAsync(symbol, UtcClock.Today.AddDays(-7), UtcClock.Today.AddDays(1));
-
-    private async Task<Asset> GetTrackedAssetAsync(string symbol) =>
-        await assetStore.GetAsync(symbol) ?? throw ApiException.NotFound(
-            $"Symbol '{symbol}' is not in the assets table. Add it first via POST /finance/admin/assets.");
-
     private async Task<object> RunJobAsync(Func<Task<List<SymbolResult>>> job)
     {
-        var resultBySymbol = (await job()).ToDictionary(result => result.Symbol);
-        await dataLoader.LoadAsync();
+        var resultBySymbol = (await job()).ToDictionary(result => result.Symbol, StringComparer.OrdinalIgnoreCase);
 
         // Every tracked asset, then the symbols the job updated that are stored without being tracked.
-        var assets = (await assetStore.GetAllAsync()).ToDictionary(asset => asset.Symbol);
-        var symbols = assets.Keys.Union(resultBySymbol.Keys).ToList();
+        var assets = (await assetStore.GetAllAsync()).ToDictionary(asset => asset.Symbol, StringComparer.OrdinalIgnoreCase);
+        var symbols = assets.Keys.Union(resultBySymbol.Keys, StringComparer.OrdinalIgnoreCase).ToList();
         var latestBars = await priceStore.GetLatestBarsAsync(symbols);
         return new
         {
@@ -262,7 +197,4 @@ public sealed class AdminController(
             }),
         };
     }
-
-    private static ApiException AlreadyTracked(string symbol) =>
-        new(StatusCodes.Status409Conflict, $"Symbol '{symbol}' is already tracked.");
 }

@@ -8,7 +8,7 @@ namespace RandataApi.Controllers;
 
 [ApiController]
 [Route("finance")]
-public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore) : ControllerBase
+public sealed class MarketController(AssetCatalog catalog, LatestPrices latestPrices, PriceStore priceStore) : ControllerBase
 {
     private sealed record AssetClass(
         string AssetType, string Label, Func<CatalogEntry, string, bool> Matches, params string[] Fields);
@@ -43,7 +43,8 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>FX rate history</summary>
     /// <param name="pair">Example: EURUSD</param>
     [HttpGet("fx/rates/{pair}/history")]
-    public Task<object> GetFxHistory(string pair) => GetHistoryAsync(Fx, pair);
+    public Task<object> GetFxHistory(string pair, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Fx, pair, from, to);
 
     /// <summary>Indexes</summary>
     [HttpGet("indexes")]
@@ -57,7 +58,8 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>Index history</summary>
     /// <param name="symbol">Without the ^. Example: GSPC</param>
     [HttpGet("indexes/{symbol}/history")]
-    public Task<object> GetIndexHistory(string symbol) => GetHistoryAsync(Indexes, symbol);
+    public Task<object> GetIndexHistory(string symbol, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Indexes, symbol, from, to);
 
     /// <summary>Metals</summary>
     [HttpGet("metals")]
@@ -71,7 +73,8 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>Metal history</summary>
     /// <param name="metal">Example: gold</param>
     [HttpGet("metals/{metal}/history")]
-    public Task<object> GetMetalHistory(string metal) => GetHistoryAsync(Metals, metal);
+    public Task<object> GetMetalHistory(string metal, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Metals, metal, from, to);
 
     /// <summary>Stocks</summary>
     [HttpGet("stocks")]
@@ -85,7 +88,8 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>Stock history</summary>
     /// <param name="symbol">Example: NVDA</param>
     [HttpGet("stocks/{symbol}/history")]
-    public Task<object> GetStockHistory(string symbol) => GetHistoryAsync(Stocks, symbol);
+    public Task<object> GetStockHistory(string symbol, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Stocks, symbol, from, to);
 
     /// <summary>ETFs</summary>
     [HttpGet("etfs")]
@@ -99,7 +103,8 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>ETF history</summary>
     /// <param name="symbol">Example: VOO</param>
     [HttpGet("etfs/{symbol}/history")]
-    public Task<object> GetEtfHistory(string symbol) => GetHistoryAsync(Etfs, symbol);
+    public Task<object> GetEtfHistory(string symbol, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Etfs, symbol, from, to);
 
     /// <summary>Cryptocurrencies</summary>
     [HttpGet("crypto")]
@@ -113,12 +118,13 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     /// <summary>Cryptocurrency history</summary>
     /// <param name="symbol">Example: BTC-USD</param>
     [HttpGet("crypto/{symbol}/history")]
-    public Task<object> GetCryptoHistory(string symbol) => GetHistoryAsync(Crypto, symbol);
+    public Task<object> GetCryptoHistory(string symbol, DateOnly? from, DateOnly? to) =>
+        GetHistoryAsync(Crypto, symbol, from, to);
 
     private async Task<IEnumerable<object>> GetLatestOfAllAsync(AssetClass assetClass)
     {
         var entries = catalog.OfType(assetClass.AssetType).ToList();
-        var latestBars = await priceStore.GetLatestBarsAsync(entries.ConvertAll(entry => entry.Symbol));
+        var latestBars = await latestPrices.GetAsync(entries.ConvertAll(entry => entry.Symbol));
         return entries.Select(entry =>
         {
             var answer = Describe(assetClass, entry);
@@ -131,14 +137,15 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     {
         var entry = Find(assetClass, code);
         var answer = Describe(assetClass, entry);
-        answer["latest"] = await priceStore.GetLatestBarAsync(entry.Symbol);
+        answer["latest"] = await latestPrices.GetAsync(entry.Symbol);
         return answer;
     }
 
-    private async Task<object> GetHistoryAsync(AssetClass assetClass, string code)
+    private async Task<object> GetHistoryAsync(AssetClass assetClass, string code, DateOnly? from, DateOnly? to)
     {
+        ApiException.ThrowIfReversed(from, to);
         var entry = Find(assetClass, code);
-        var history = await priceStore.GetHistoryAsync(entry.Symbol);
+        var history = await priceStore.GetHistoryAsync(entry.Symbol, from, to);
         var answer = Describe(assetClass, entry);
         answer["count"] = history.Count;
         answer["history"] = history;

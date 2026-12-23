@@ -13,12 +13,13 @@ namespace RandataApi.Controllers;
 [Route("finance/overview")]
 public sealed class OverviewController(
     MarketOverview marketOverview, DocumentCache documents, AssetCatalog catalog, PriceCache priceCache,
-    PriceStore priceStore, ILogger<OverviewController> logger) : ControllerBase
+    LatestPrices latestPrices, PriceStore priceStore, ILogger<OverviewController> logger) : ControllerBase
 {
     public sealed record SymbolCloses(string Symbol, string? Name, string? Type, string Source, int Count)
     {
         public required IEnumerable<DateOnly> Date { get; init; }
         public required IEnumerable<double?> Close { get; init; }
+        public required IEnumerable<double?> RealClose { get; init; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement> Properties { get; init; } = [];
@@ -43,30 +44,31 @@ public sealed class OverviewController(
 
     /// <summary>Closing prices of one asset</summary>
     [HttpGet("{symbol}")]
-    public async Task<SymbolCloses> GetSymbol(string symbol)
+    public async Task<SymbolCloses> GetSymbol(string symbol, DateOnly? from, DateOnly? to)
     {
+        ApiException.ThrowIfReversed(from, to);
         var source = "database";
-        List<PriceBar> bars = [];
+        List<PriceBar> bars;
         try
         {
-            bars = await priceStore.GetHistoryAsync(symbol);
+            bars = await priceStore.GetHistoryAsync(symbol, from, to);
         }
         catch (DatabaseUnavailableException)
         {
             logger.LogWarning("Overview of {Symbol} served from memory.", symbol);
-        }
-        if (bars.Count == 0)
-        {
             source = "cache";
-            bars = priceCache.Histories.GetValueOrDefault(symbol) ?? throw ApiException.NotFound($"No data for symbol '{symbol}'.");
+            bars = [.. priceCache.Histories.GetValueOrDefault(symbol, [])
+                .Where(bar => bar.Date >= (from ?? DateOnly.MinValue) && bar.Date <= (to ?? DateOnly.MaxValue))];
         }
+        if (bars.Count == 0 && await latestPrices.GetAsync(symbol) is null)
+            throw ApiException.NotFound($"No data for symbol '{symbol}'.");
 
-        var closes = bars.Where(bar => bar.Close is not null).ToList();
         var entry = catalog.Find(symbol);
-        return new SymbolCloses(symbol, entry?.Name, entry?.AssetType, source, closes.Count)
+        return new SymbolCloses(entry?.Symbol ?? symbol, entry?.Name, entry?.AssetType, source, bars.Count)
         {
-            Date = closes.Select(bar => bar.Date),
-            Close = closes.Select(bar => bar.Close),
+            Date = bars.Select(bar => bar.Date),
+            Close = bars.Select(bar => bar.Close),
+            RealClose = bars.Select(bar => bar.RealClose),
             Properties = entry?.Properties ?? [],
         };
     }

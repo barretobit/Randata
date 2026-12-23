@@ -66,11 +66,13 @@ function Test-Website($address) {
     Write-Host "The API runs: version $($health.version), commit $($health.commit)."
 
     try {
-        Invoke-RestMethod "$address/finance/last-updated" -TimeoutSec 60 | Out-Null
-        Write-Host 'The API reaches the database.'
+        $data = Invoke-RestMethod "$address/health/data" -TimeoutSec 60
+        Write-Host "The prices are up to date: $($data.assets) assets, the newest price is of $($data.newest_date)."
     }
     catch {
-        Write-Warning "The API runs but does not reach the database. See 'The database is not reached' in README.md. $($_.Exception.Message)"
+        Write-Warning ("The API runs, but its prices are outdated or could not be loaded: see $address/health/data. " +
+            'Is a script of the sql folder still to be run? ' +
+            "GET /finance/admin/database/check finds out whether the database can be reached. $($_.Exception.Message)")
     }
 }
 

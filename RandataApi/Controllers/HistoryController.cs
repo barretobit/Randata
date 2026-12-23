@@ -12,7 +12,7 @@ namespace RandataApi.Controllers;
 [ApiController]
 [Route("finance")]
 public sealed class HistoryController(
-    AssetCatalog catalog, PriceCache priceCache, PriceStore priceStore, LogStore logStore, DocumentCache documents,
+    AssetCatalog catalog, PriceCache priceCache, LatestPrices latestPrices, PriceStore priceStore, LogStore logStore, DocumentCache documents,
     HistoryDocuments historyDocuments, IOptions<JsonOptions> jsonOptions, ILogger<HistoryController> logger) : ControllerBase
 {
     private const int MaxRangeRows = 50_000;
@@ -54,10 +54,10 @@ public sealed class HistoryController(
     [HttpGet("history/range")]
     public async Task<IActionResult> GetRange([Required] DateOnly? from, [Required] DateOnly? to)
     {
-        if (from > to) throw ApiException.BadRequest("'from' must be less than or equal to 'to'.");
+        ApiException.ThrowIfReversed(from, to);
         return this.GzippedJson(await documents.GetAsync($"history_range:{from:yyyy-MM-dd}:{to:yyyy-MM-dd}", async () =>
         {
-            var isCached = from >= priceCache.WindowStart && priceCache.Histories.Count > 0;
+            var isCached = priceCache.IsLoaded && from >= priceCache.WindowStart;
             var bars = isCached
                 ? CachedBarsBetween(from!.Value, to!.Value)
                 : await priceStore.GetBarsBetweenAsync(from!.Value, to!.Value, MaxRangeRows + 1);
@@ -108,7 +108,7 @@ public sealed class HistoryController(
     [HttpGet("symbol/{symbol}")]
     public async Task<object> GetSymbol(string symbol)
     {
-        var bar = await priceStore.GetLatestBarAsync(symbol) ?? throw NoData(symbol);
+        var bar = await latestPrices.GetAsync(symbol) ?? throw NoData(symbol);
         var answer = DescribeSymbol(symbol);
         answer["latest"] = bar;
         return answer;
@@ -116,10 +116,11 @@ public sealed class HistoryController(
 
     /// <summary>History of any symbol</summary>
     [HttpGet("symbol/{symbol}/history")]
-    public async Task<object> GetSymbolHistory(string symbol)
+    public async Task<object> GetSymbolHistory(string symbol, DateOnly? from, DateOnly? to)
     {
-        var history = await priceStore.GetHistoryAsync(symbol);
-        if (history.Count == 0) throw NoData(symbol);
+        ApiException.ThrowIfReversed(from, to);
+        var history = await priceStore.GetHistoryAsync(symbol, from, to);
+        if (history.Count == 0 && await latestPrices.GetAsync(symbol) is null) throw NoData(symbol);
         var answer = DescribeSymbol(symbol);
         answer["count"] = history.Count;
         answer["history"] = history;
@@ -136,10 +137,9 @@ public sealed class HistoryController(
 
     private Dictionary<string, object?> DescribeSymbol(string symbol)
     {
-        var answer = new Dictionary<string, object?> { ["symbol"] = symbol };
-        if (catalog.Find(symbol) is not { } entry) return answer;
+        if (catalog.Find(symbol) is not { } entry) return new Dictionary<string, object?> { ["symbol"] = symbol };
 
-        answer["name"] = entry.Name;
+        var answer = new Dictionary<string, object?> { ["symbol"] = entry.Symbol, ["name"] = entry.Name };
         foreach (var field in new[] { "display", "region", "unit", "currency" })
             if (entry.Properties.TryGetValue(field, out var value))
                 answer[field] = value;
