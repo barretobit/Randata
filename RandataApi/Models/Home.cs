@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace RandataApi.Models;
 
-/// <summary>The fields of a real-estate listing a user can fill in. All are optional.</summary>
 public record HomeFields
 {
     public string? Title { get; init; }
@@ -35,7 +34,6 @@ public sealed record NewHome : HomeFields
     public long UserId { get; init; }
 }
 
-/// <summary>One stored listing. Visits and Links are only filled in, and shown, for a single home.</summary>
 public sealed record Home : HomeFields
 {
     public long Id { get; init; }

@@ -6,17 +6,13 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>
-/// The large history answers in column format: one list per field instead of one object per day, about
-/// half the size. Prepared after every load of the price cache, so requests do not wait on the database.
-/// </summary>
+/// <summary>History as one list per field: half the size of one object per day.</summary>
 public sealed class HistoryDocuments(
     PriceStore priceStore, DividendStore dividendStore, DocumentCache documents, IOptions<RandataOptions> options)
 {
-    // One year holds about 60,000 bars. This only protects the memory should the catalog grow without limit.
+    // Protects the memory. One year holds about 60,000 bars.
     private const int MaxRowsPerYear = 500_000;
 
-    /// <summary>Every bar of one calendar year, by symbol.</summary>
     public Task<GzippedDocument> GetYearAsync(int year) => documents.GetAsync($"history_year:{year}", async () =>
     {
         var bars = await priceStore.GetBarsBetweenAsync(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), MaxRowsPerYear + 1);
@@ -33,7 +29,6 @@ public sealed class HistoryDocuments(
         return new { Year = year, bars.Count, Symbols = symbols };
     }, CacheItemPriority.High);
 
-    /// <summary>Every dividend of the history window, by symbol.</summary>
     public Task<GzippedDocument> GetDividendsAsync() => documents.GetAsync("dividends", async () =>
     {
         var firstYear = UtcClock.Today.Year - options.Value.HistoryYears;

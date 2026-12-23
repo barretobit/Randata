@@ -4,15 +4,11 @@ using RandataApi.Models;
 
 namespace RandataApi.Data;
 
-/// <summary>The daily_prices table: one row per symbol and day.</summary>
 public sealed class PriceStore(Database database)
 {
     private const string BarColumns = "symbol, date, open, high, low, close, volume";
 
-    // Rows sent per INSERT statement: ten years of one symbol take two or three round trips.
     private const int RowsPerInsert = 1000;
-
-    // ---- Reads for the public endpoints
 
     public async Task<PriceBar?> GetLatestBarAsync(string symbol)
     {
@@ -21,7 +17,6 @@ public sealed class PriceStore(Database database)
         return bars.Count > 0 ? bars[0].ToPriceBar() : null;
     }
 
-    /// <summary>The newest bar of each symbol, in one query.</summary>
     public async Task<Dictionary<string, PriceBar>> GetLatestBarsAsync(IReadOnlyCollection<string> symbols)
     {
         if (symbols.Count == 0) return [];
@@ -36,7 +31,6 @@ public sealed class PriceStore(Database database)
         return bars.ToDictionary(bar => bar.Symbol, bar => bar.ToPriceBar());
     }
 
-    /// <summary>Every bar of one symbol, oldest first.</summary>
     public async Task<List<PriceBar>> GetHistoryAsync(string symbol)
     {
         var bars = await ReadBarsAsync(
@@ -44,21 +38,18 @@ public sealed class PriceStore(Database database)
         return bars.ConvertAll(bar => bar.ToPriceBar());
     }
 
-    /// <summary>Bars of every symbol between two inclusive dates, sorted by symbol then date.</summary>
     public Task<List<SymbolPriceBar>> GetBarsBetweenAsync(DateOnly from, DateOnly to, int limit) =>
         ReadBarsAsync(
             $"SELECT {BarColumns} FROM daily_prices WHERE date BETWEEN @from AND @to ORDER BY symbol, date LIMIT @limit",
             new { from, to, limit });
 
-    /// <summary>Every bar of every symbol, sorted by symbol then date, read row by row so they never sit in memory at once.</summary>
+    /// <summary>Row by row, so the whole table is never in memory.</summary>
     public IAsyncEnumerable<SymbolPriceBar> StreamAllBarsAsync(int limit) =>
         StreamBarsAsync($"SELECT {BarColumns} FROM daily_prices ORDER BY symbol, date LIMIT @limit", new { limit });
 
-    /// <summary>Bars of every symbol from a date on, sorted by symbol then date.</summary>
     public IAsyncEnumerable<SymbolPriceBar> StreamBarsSinceAsync(DateOnly start) =>
         StreamBarsAsync($"SELECT {BarColumns} FROM daily_prices WHERE date >= @start ORDER BY symbol, date", new { start });
 
-    /// <summary>First and last stored day of every symbol, sorted by symbol.</summary>
     public async Task<List<HistoryCoverage>> GetCoverageAsync()
     {
         await using var connection = await database.OpenAsync();
@@ -67,8 +58,6 @@ public sealed class PriceStore(Database database)
         return rows.AsList();
     }
 
-    // ---- Reads and writes for the ingestion
-
     public async Task<DateOnly?> GetLatestDateAsync(string symbol)
     {
         await using var connection = await database.OpenAsync();
@@ -76,7 +65,7 @@ public sealed class PriceStore(Database database)
             "SELECT MAX(date) FROM daily_prices WHERE symbol = @symbol", new { symbol });
     }
 
-    /// <summary>Up to <paramref name="limit"/> bars with a close before a date, oldest first.</summary>
+    /// <summary>The last bars before a date, oldest first.</summary>
     public async Task<List<PriceBar>> GetBarsBeforeAsync(string symbol, DateOnly before, int limit)
     {
         var bars = await ReadBarsAsync(
@@ -86,7 +75,6 @@ public sealed class PriceStore(Database database)
         return bars.ConvertAll(bar => bar.ToPriceBar());
     }
 
-    /// <summary>The first bar with a close after a date, or null.</summary>
     public async Task<PriceBar?> GetNextBarAfterAsync(string symbol, DateOnly after)
     {
         var bars = await ReadBarsAsync(
@@ -95,7 +83,6 @@ public sealed class PriceStore(Database database)
         return bars.Count > 0 ? bars[0].ToPriceBar() : null;
     }
 
-    /// <summary>Bars of one symbol from a date on, oldest first.</summary>
     public async Task<List<PriceBar>> GetBarsFromAsync(string symbol, DateOnly start)
     {
         var bars = await ReadBarsAsync(
@@ -103,7 +90,7 @@ public sealed class PriceStore(Database database)
         return bars.ConvertAll(bar => bar.ToPriceBar());
     }
 
-    /// <summary>Long gaps between stored bars. Weekends and holidays are allowed, except for crypto, which trades every day.</summary>
+    /// <summary>Crypto trades every day, so any missing day is a gap.</summary>
     public async Task<List<HistoryGap>> GetHistoryGapsAsync(int marketGapDays)
     {
         await using var connection = await database.OpenAsync();
@@ -123,7 +110,6 @@ public sealed class PriceStore(Database database)
         return rows.AsList();
     }
 
-    /// <summary>Inserts the bars of one symbol, replacing the days that are already stored.</summary>
     public async Task SaveBarsAsync(string symbol, IReadOnlyCollection<PriceBar> bars)
     {
         if (bars.Count == 0) return;
@@ -155,7 +141,6 @@ public sealed class PriceStore(Database database)
         await transaction.CommitAsync();
     }
 
-    /// <summary>Deletes one symbol's bars on the given dates. Returns how many rows were removed.</summary>
     public async Task<int> DeleteBarsAsync(string symbol, IReadOnlyCollection<DateOnly> dates)
     {
         if (dates.Count == 0) return 0;
@@ -164,14 +149,11 @@ public sealed class PriceStore(Database database)
             "DELETE FROM daily_prices WHERE symbol = @symbol AND date IN @dates", new { symbol, dates });
     }
 
-    /// <summary>Deletes every symbol's bars before a date. Returns how many rows were removed.</summary>
     public async Task<int> DeleteBarsBeforeAsync(DateOnly cutoff)
     {
         await using var connection = await database.OpenAsync();
         return await connection.ExecuteAsync("DELETE FROM daily_prices WHERE date < @cutoff", new { cutoff });
     }
-
-    // ---- Reading rows
 
     private async Task<List<SymbolPriceBar>> ReadBarsAsync(string sql, object parameters)
     {
@@ -189,7 +171,7 @@ public sealed class PriceStore(Database database)
             yield return ReadBar(reader);
     }
 
-    /// <summary>Reads the columns of <see cref="BarColumns"/>, in that order.</summary>
+    // Reads by position: same order as BarColumns.
     private static SymbolPriceBar ReadBar(DbDataReader reader)
     {
         return new SymbolPriceBar(

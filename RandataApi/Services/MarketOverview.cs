@@ -6,7 +6,6 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>One asset of the market overview. Prices, except the latest close, have 6 significant digits.</summary>
 public sealed record OverviewAsset
 {
     public required string Symbol { get; init; }
@@ -15,7 +14,7 @@ public sealed record OverviewAsset
     public DateOnly Date { get; init; }
     public double Close { get; init; }
 
-    /// <summary>The close each horizon is measured from: change = close / base - 1. Null before the asset's first bar.</summary>
+    /// <summary>Change over a horizon = close / base - 1.</summary>
     public required Dictionary<string, double?> Base { get; init; }
 
     [JsonPropertyName("high_52w")]
@@ -24,34 +23,23 @@ public sealed record OverviewAsset
     [JsonPropertyName("low_52w")]
     public double? Low52Weeks { get; init; }
 
-    /// <summary>The last close of each week of the last year, oldest first.</summary>
     public required List<double> Weekly { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> Properties { get; init; } = [];
 }
 
-/// <summary>
-/// A small summary of every tracked asset for phones: latest close, the close each horizon (1 day to 10 years)
-/// is measured from, the 52-week range and a weekly line.
-///
-/// Horizons are calendar based and count back from the newest bar of any asset, not from today, so a late
-/// nightly ingestion never shortens them. Horizons inside the price cache are read from it, older ones from
-/// the database with one small query each.
-/// </summary>
+/// <summary>Horizons count back from the newest bar, not from today, so a late ingestion never shortens them.</summary>
 public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, PriceStore priceStore)
 {
-    /// <summary>How many days before the start of a horizon its base may lie: enough for weekends and long holidays.</summary>
+    /// <summary>How far back to look for a close: enough for weekends and long holidays.</summary>
     private const int BaseSearchDays = 10;
 
     private const int MaxBaseRows = 50_000;
 
     private static readonly string[] Horizons = ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "10y"];
 
-    /// <summary>
-    /// Builds the overview. Without the database it fails, or, when <paramref name="requireDatabase"/> is false,
-    /// leaves out the horizons that are older than the price cache.
-    /// </summary>
+    /// <summary>When the database is down: fails, or leaves out the long horizons if it is not required.</summary>
     public async Task<object> BuildAsync(bool requireDatabase = true)
     {
         var histories = priceCache.Histories;
@@ -112,7 +100,6 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
         }
     }
 
-    /// <summary>The day each horizon, except 1 day, is measured from.</summary>
     public static Dictionary<string, DateOnly> HorizonStarts(DateOnly today) => new()
     {
         ["1w"] = today.AddDays(-7),
@@ -126,14 +113,12 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
         ["ytd"] = new DateOnly(today.Year - 1, 12, 31),
     };
 
-    /// <summary>The latest close on or before a day, or null when it is older than <see cref="BaseSearchDays"/>.</summary>
     public static double? CloseOnOrBefore(List<PriceBar> history, DateOnly day)
     {
         var index = history.FindLastIndex(bar => bar.Date <= day);
         return index >= 0 && history[index].Date >= day.AddDays(-BaseSearchDays) ? history[index].Close : null;
     }
 
-    /// <summary>The last close of each calendar week of the last 52 weeks, oldest first.</summary>
     public static List<double> WeeklyCloses(List<PriceBar> history, DateOnly today) =>
         history
             .Where(bar => bar.Date >= today.AddDays(-52 * 7) && bar.Close is not null)
@@ -153,7 +138,7 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
 
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
-    /// <summary>6 significant digits: plenty for a chart or a percentage, and half the size.</summary>
+    /// <summary>6 significant digits: half the size, and plenty for a chart.</summary>
     private static double? Round(double? price) =>
         price is { } value ? double.Parse(value.ToString("G6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : null;
 }

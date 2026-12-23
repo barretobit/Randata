@@ -5,41 +5,40 @@ using RandataApi.Services;
 
 namespace RandataApi.Controllers;
 
-/// <summary>The last year of prices, straight from memory. Works while the database is down.</summary>
 [ApiController]
-[Tags("Finance: cache")]
 [Route("finance/cache")]
 public sealed class CacheController(PriceCache priceCache, AssetCatalog catalog, DocumentCache documents) : ControllerBase
 {
-    /// <summary>How much is in memory, and since when</summary>
+    /// <summary>Cache status</summary>
     [HttpGet("status")]
     public object GetStatus() => priceCache.Status();
 
-    /// <summary>Every asset</summary>
+    /// <summary>All assets</summary>
     [HttpGet("all")]
     public Task<IActionResult> GetAll() => GetHistoriesAsync();
 
-    /// <summary>Every stock</summary>
+    /// <summary>Stocks</summary>
     [HttpGet("stocks")]
     public Task<IActionResult> GetStocks() => GetHistoriesAsync(AssetTypes.Stock);
 
-    /// <summary>Every index</summary>
+    /// <summary>Indexes</summary>
     [HttpGet("indexes")]
     public Task<IActionResult> GetIndexes() => GetHistoriesAsync(AssetTypes.Index);
 
-    /// <summary>Every precious metal</summary>
+    /// <summary>Metals</summary>
     [HttpGet("metals")]
     public Task<IActionResult> GetMetals() => GetHistoriesAsync(AssetTypes.Metal);
 
-    /// <summary>Every ETF</summary>
+    /// <summary>ETFs</summary>
     [HttpGet("etfs")]
     public Task<IActionResult> GetEtfs() => GetHistoriesAsync(AssetTypes.Etf);
 
-    /// <summary>Every cryptocurrency</summary>
+    /// <summary>Cryptocurrencies</summary>
     [HttpGet("cryptos")]
     public Task<IActionResult> GetCryptos() => GetHistoriesAsync(AssetTypes.Crypto);
 
-    /// <summary>One symbol, for example GC=F</summary>
+    /// <summary>Symbol</summary>
+    /// <param name="symbol">Example: GC=F</param>
     [HttpGet("{symbol}")]
     public object GetSymbol(string symbol)
     {

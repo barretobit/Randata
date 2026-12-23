@@ -2,16 +2,11 @@ using System.Reflection;
 
 namespace RandataApi;
 
-/// <summary>
-/// Which build is running, shown on GET /health to tell whether the latest code is deployed.
-/// <see cref="Version"/> is &lt;Version&gt; in RandataApi.csproj: raise it with every API change.
-/// <see cref="Commit"/> is the git commit the build was made from; the .NET SDK adds it.
-/// </summary>
+/// <summary>The running build, shown on /health.</summary>
 public static class ApiVersion
 {
     public static string Version { get; }
 
-    /// <summary>Short commit hash, or null when the build was made outside a git checkout.</summary>
     public static string? Commit { get; }
 
     static ApiVersion()

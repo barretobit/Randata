@@ -3,12 +3,11 @@ using RandataApi.Models;
 
 namespace RandataApi.Data;
 
-/// <summary>The api_logs table: what the ingestion jobs did. Older rows are deleted every night.</summary>
 public sealed class LogStore(Database database, ILogger<LogStore> logger)
 {
     public const int RetentionDays = 90;
 
-    /// <summary>Adds one row. Never throws: a log that cannot be written must not stop a job.</summary>
+    /// <summary>Never throws: a log that cannot be written must not stop a job.</summary>
     public async Task AddAsync(ApiLogEntry entry)
     {
         try
@@ -32,7 +31,6 @@ public sealed class LogStore(Database database, ILogger<LogStore> logger)
         }
     }
 
-    /// <summary>The rows written since a moment (UTC), newest first.</summary>
     public async Task<List<ApiLogRow>> GetSinceAsync(DateTime start)
     {
         await using var connection = await database.OpenAsync();
@@ -46,7 +44,6 @@ public sealed class LogStore(Database database, ILogger<LogStore> logger)
         return rows.AsList();
     }
 
-    /// <summary>Deletes rows older than <see cref="RetentionDays"/>. Returns how many were removed.</summary>
     public async Task<int> DeleteOldAsync()
     {
         await using var connection = await database.OpenAsync();

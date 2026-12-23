@@ -6,24 +6,17 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>Yahoo Finance failed, or does not know the symbol.</summary>
 public sealed class YahooException(string message, bool symbolNotFound = false) : Exception(message)
 {
     public bool SymbolNotFound => symbolNotFound;
 }
 
-/// <summary>What Yahoo says about a symbol, next to its prices.</summary>
-/// <param name="Currency">As Yahoo names it: "USD", "EUR", "GBp" for British pence, ...</param>
-/// <param name="AssetType">One of <see cref="AssetTypes"/>, or null when Yahoo's own type matches none.</param>
+// Currency as Yahoo names it: "GBp" is British pence.
 public sealed record YahooSymbolDetails(string? Name, string? AssetType, string? Currency, DateOnly? FirstTradeDate);
 
-/// <summary>Daily bars as Yahoo sent them (not checked yet), oldest first, adjusted for splits and dividends.</summary>
+/// <summary>Not checked yet. Oldest first, adjusted for splits and dividends.</summary>
 public sealed record YahooHistory(YahooSymbolDetails Details, List<PriceBar> Bars, List<Dividend> Dividends);
 
-/// <summary>
-/// Reads daily prices from Yahoo's chart endpoint. The same answer holds the name, type, currency
-/// and first trading day of the symbol, so no other Yahoo endpoint is needed.
-/// </summary>
 public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> options, ILogger<YahooClient> logger)
 {
     private static readonly Dictionary<string, string> AssetTypeByInstrumentType = new()
@@ -37,10 +30,7 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
         ["COMMODITY"] = AssetTypes.Metal,
     };
 
-    /// <summary>
-    /// Daily bars from <paramref name="start"/> up to but not including <paramref name="end"/>.
-    /// No bars when Yahoo has no prices for these days (holidays, weekends).
-    /// </summary>
+    /// <summary>The end day is not included. No bars when Yahoo has no prices for these days.</summary>
     public async Task<YahooHistory> DownloadAsync(string symbol, DateOnly start, DateOnly end, double retryBaseSeconds = 4)
     {
         // Yahoo wants moments, not days, and a trading day starts at another moment on every exchange.
@@ -55,7 +45,7 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
         return history;
     }
 
-    /// <summary>One request, repeated with growing pauses while Yahoo answers that there are too many.</summary>
+    /// <summary>Retries with growing pauses while Yahoo limits the requests.</summary>
     private async Task<JsonDocument> GetAsync(string url, string symbol, double retryBaseSeconds)
     {
         var maxRetries = options.Value.YahooMaxRetries;
@@ -84,7 +74,6 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
         }
     }
 
-    /// <summary>Reads the JSON of the chart endpoint.</summary>
     public static YahooHistory ParseChart(string symbol, JsonElement answer)
     {
         if (!answer.TryGetProperty("chart", out var chart))
@@ -162,7 +151,6 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
             .ToList();
     }
 
-    /// <summary>The calendar day of a moment at the exchange.</summary>
     private static DateOnly ExchangeDate(long unixSeconds, TimeSpan exchangeOffset)
     {
         var localTime = DateTimeOffset.FromUnixTimeSeconds(unixSeconds).ToOffset(exchangeOffset);

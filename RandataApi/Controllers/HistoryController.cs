@@ -9,9 +9,7 @@ using RandataApi.Services;
 
 namespace RandataApi.Controllers;
 
-/// <summary>Data across all assets: bulk history, any stored symbol, the catalog, dividends and logs.</summary>
 [ApiController]
-[Tags("Finance: history")]
 [Route("finance")]
 public sealed class HistoryController(
     AssetCatalog catalog, PriceCache priceCache, PriceStore priceStore, LogStore logStore, DocumentCache documents,
@@ -20,8 +18,7 @@ public sealed class HistoryController(
     private const int MaxRangeRows = 50_000;
     private const int RowsPerFlush = 2_000;
 
-    /// <summary>Every stored bar of every asset, sorted by symbol then date</summary>
-    /// <remarks>Sent while it is read from the database, so "count", "from" and "to" come after "data".</remarks>
+    /// <summary>Full history</summary>
     [HttpGet("history/all")]
     public async Task GetAll([Range(1, 500_000)] int limit = 50_000)
     {
@@ -52,11 +49,8 @@ public sealed class HistoryController(
         json.WriteEndObject();
     }
 
-    /// <summary>Bars of every asset between two dates (inclusive), sorted by symbol then date</summary>
-    /// <remarks>
-    /// Answers 413 above 50,000 rows. Dates inside the price cache (the last year) are answered from memory,
-    /// older ones from the database: "source" tells which.
-    /// </remarks>
+    /// <summary>History between two dates</summary>
+    /// <remarks>At most 50,000 bars.</remarks>
     [HttpGet("history/range")]
     public async Task<IActionResult> GetRange([Required] DateOnly? from, [Required] DateOnly? to)
     {
@@ -73,13 +67,12 @@ public sealed class HistoryController(
         }));
     }
 
-    /// <summary>One calendar year of every asset in column format: the fast way to load the full history</summary>
-    /// <remarks>symbols[symbol] = { date: [...], open: [...], high: [...], low: [...], close: [...], volume: [...] }</remarks>
+    /// <summary>History of one year</summary>
     [HttpGet("history/year/{year:int}")]
     public async Task<IActionResult> GetYear([Range(1970, 2200)] int year) =>
         this.GzippedJson(await historyDocuments.GetYearAsync(year));
 
-    /// <summary>Cash dividends per share of every asset, by ex-dividend date, in column format</summary>
+    /// <summary>Dividends</summary>
     [HttpGet("dividends")]
     public async Task<IActionResult> GetDividends()
     {
@@ -94,16 +87,16 @@ public sealed class HistoryController(
         }
     }
 
-    /// <summary>The latest stored day of every symbol</summary>
+    /// <summary>Latest day per symbol</summary>
     [HttpGet("last-updated")]
     public async Task<IEnumerable<object>> GetLastUpdated() =>
         (await priceStore.GetCoverageAsync()).Select(entry => new { entry.Symbol, entry.LastDate });
 
-    /// <summary>Every tracked asset with its details, by group</summary>
+    /// <summary>Asset catalog</summary>
     [HttpGet("assets")]
     public Dictionary<string, IEnumerable<CatalogEntry>> GetAssets() => catalog.ByGroup();
 
-    /// <summary>Every stored log of the ingestion jobs (the last 90 days), newest first</summary>
+    /// <summary>Logs, last 90 days</summary>
     [HttpGet("logs/all")]
     public async Task<object> GetAllLogs()
     {
@@ -111,7 +104,7 @@ public sealed class HistoryController(
         return new { logs.Count, Logs = logs };
     }
 
-    /// <summary>Latest bar of any stored symbol, tracked or not</summary>
+    /// <summary>Latest price of any symbol</summary>
     [HttpGet("symbol/{symbol}")]
     public async Task<object> GetSymbol(string symbol)
     {
@@ -121,7 +114,7 @@ public sealed class HistoryController(
         return answer;
     }
 
-    /// <summary>Full history of any stored symbol, tracked or not</summary>
+    /// <summary>History of any symbol</summary>
     [HttpGet("symbol/{symbol}/history")]
     public async Task<object> GetSymbolHistory(string symbol)
     {
@@ -141,7 +134,6 @@ public sealed class HistoryController(
             .Take(MaxRangeRows + 1)
             .ToList();
 
-    /// <summary>The symbol, with its name and details when it is tracked.</summary>
     private Dictionary<string, object?> DescribeSymbol(string symbol)
     {
         var answer = new Dictionary<string, object?> { ["symbol"] = symbol };

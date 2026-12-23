@@ -7,7 +7,6 @@ namespace RandataApi.Services;
 
 public sealed record CheckResult(string Target, bool Success, long TotalMs, string? Error);
 
-/// <summary>Finds out why the database cannot be reached: the network, the server or the login. Changes nothing.</summary>
 public sealed class ConnectionCheck(Database database)
 {
     // A public MySQL server that shows whether port 3306 works from this host at all. Nobody logs in to it.
@@ -39,7 +38,7 @@ public sealed class ConnectionCheck(Database database)
         return "Neither MySQL server can be reached: port 3306 is probably blocked on the way out of this host.";
     }
 
-    /// <summary>Connects and waits for the greeting every MySQL server sends first.</summary>
+    /// <summary>Needs no login: every MySQL server sends a greeting first.</summary>
     private static Task<CheckResult> CheckServerAsync(string host, int port) => MeasureAsync($"{host}:{port}", async () =>
     {
         using var timeout = new CancellationTokenSource(Timeout);

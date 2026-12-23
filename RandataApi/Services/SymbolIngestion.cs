@@ -4,26 +4,23 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>Downloads, checks and stores the prices of one symbol.</summary>
 public sealed class SymbolIngestion(
     YahooClient yahoo, PriceStore priceStore, DividendStore dividendStore, AssetStore assetStore, JobLog jobLog,
     IOptions<RandataOptions> options, ILogger<SymbolIngestion> logger)
 {
-    /// <summary>Stored and downloaded closes that differ by more than this mean that Yahoo adjusted the history again.</summary>
     private const double ReadjustmentTolerance = 0.001;
 
-    /// <summary>Downloads and stores the full history (HistoryYears) of a symbol. Returns the number of stored bars.</summary>
     public Task<int> BackfillAsync(string symbol, double retryBaseSeconds = 4) =>
         DownloadAndStoreAsync(symbol, FirstDayOfHistory(UtcClock.Today, options.Value.HistoryYears), Tomorrow, retryBaseSeconds);
 
-    /// <summary>Downloads and stores the days from <paramref name="start"/> up to but not including <paramref name="end"/>.</summary>
+    /// <summary>The end day is not included.</summary>
     public async Task<int> DownloadAndStoreAsync(string symbol, DateOnly start, DateOnly end, double retryBaseSeconds = 4)
     {
         var history = await yahoo.DownloadAsync(symbol, start, end, retryBaseSeconds);
         return await StoreAsync(symbol, history);
     }
 
-    /// <summary>Stores the new bars of a symbol. The last stored days are downloaded again, for late bars and corrections.</summary>
+    /// <summary>Downloads the last stored days again, for late bars and corrections.</summary>
     public async Task<int> UpdateAsync(string symbol)
     {
         if (await priceStore.GetLatestDateAsync(symbol) is not { } latestDate)
@@ -40,16 +37,12 @@ public sealed class SymbolIngestion(
         return await StoreAsync(symbol, history);
     }
 
-    /// <summary>
-    /// The first day kept in the database: the same calendar day some years ago (29 February becomes 28 February).
-    /// Backfills start here and the nightly purge deletes everything before it.
-    /// </summary>
+    /// <summary>Backfills start here, and the purge deletes everything before it.</summary>
     public static DateOnly FirstDayOfHistory(DateOnly today, int historyYears) => today.AddYears(-historyYears);
 
     /// <summary>
-    /// True when the closes of days already stored all moved by the same ratio: a split or dividend changes
-    /// every earlier close, so the whole history has to be downloaded again. The newest stored day is left
-    /// out, because the exchange may still have been open when it was stored.
+    /// A split or dividend moves every earlier close by the same ratio. The newest stored day is left out:
+    /// its exchange may still have been open.
     /// </summary>
     public static bool WasReadjusted(IReadOnlyList<PriceBar> storedBars, IReadOnlyList<PriceBar> downloadedBars)
     {
@@ -64,10 +57,7 @@ public sealed class SymbolIngestion(
 
     private static DateOnly Tomorrow => UtcClock.Today.AddDays(1);
 
-    /// <summary>
-    /// Checks the bars against their stored neighbours and stores the good ones. The newest bar is stored before
-    /// its next day exists, so an error of Yahoo only shows a night later: the stored bar is then deleted.
-    /// </summary>
+    /// <summary>A spike in the newest bar only shows a night later: the stored bar is then deleted.</summary>
     private async Task<int> StoreAsync(string symbol, YahooHistory history)
     {
         foreach (var bar in history.Bars.Where(bar => !PriceValidation.IsValid(bar)))
@@ -99,7 +89,7 @@ public sealed class SymbolIngestion(
         return goodBars.Count;
     }
 
-    /// <summary>Stores the dividends, and the currency of an asset that has none yet. A failure here never stops the prices.</summary>
+    /// <summary>A failure here never stops the prices.</summary>
     private async Task StoreDetailsAsync(string symbol, YahooHistory history)
     {
         try

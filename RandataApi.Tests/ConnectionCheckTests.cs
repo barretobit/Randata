@@ -19,7 +19,7 @@ public sealed class PasswordsTests
     [Fact]
     public void A_password_matches_its_own_hash_only()
     {
-        var hash = Passwords.Hash("secret");
+        var hash = BCrypt.Net.BCrypt.HashPassword("secret");
 
         Assert.True(Passwords.Matches("secret", hash));
         Assert.False(Passwords.Matches("other", hash));

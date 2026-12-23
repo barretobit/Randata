@@ -66,7 +66,7 @@ The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an
 | GET    | `/finance/cache/{symbol}`           | The last year of one symbol, from memory                                                                                                       |
 | GET    | `/health`                           | Whether the API is up, with its version and git commit. Does not use the database                                                              |
 
-The API also serves `/homes` (real-estate listings with visits and links) and `/storage` (JSON documents protected by a password). See `/docs` for them.
+The API also serves `/homes` (real-estate listings with visits and links). See `/docs` for them.
 
 ### Good to know about the prices
 
@@ -105,7 +105,7 @@ Only one of the jobs over all symbols runs at a time: `ingest-daily`, `backfill`
 | `RandataApi/Controllers`    | The endpoints                                       |
 | `RandataApi/Services`       | Yahoo downloads, price checks, caches, nightly jobs |
 | `RandataApi/Data`           | All SQL queries                                     |
-| `RandataApi/Models`         | Assets, price bars, homes, files                    |
+| `RandataApi/Models`         | Assets, price bars, homes                           |
 | `RandataApi/Infrastructure` | Errors, admin key, passwords                        |
 | `RandataApi.Tests`          | Tests                                               |
 | `sql`                       | Scripts that create the database tables             |

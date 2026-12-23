@@ -5,7 +5,6 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>The last year (CacheHistoryYears) of daily bars of every symbol, held in memory.</summary>
 public sealed class PriceCache(PriceStore priceStore, IOptions<RandataOptions> options, ILogger<PriceCache> logger)
 {
     private sealed record Snapshot(IReadOnlyDictionary<string, List<PriceBar>> Histories, DateTimeOffset? LoadedAt);
@@ -13,16 +12,13 @@ public sealed class PriceCache(PriceStore priceStore, IOptions<RandataOptions> o
     // Replaced as a whole on every load, so a request never sees a half-loaded cache.
     private volatile Snapshot snapshot = new(new Dictionary<string, List<PriceBar>>(), null);
 
-    /// <summary>The bars of each symbol, oldest first. The symbols are sorted.</summary>
     public IReadOnlyDictionary<string, List<PriceBar>> Histories => snapshot.Histories;
 
-    /// <summary>When the cache was last loaded, or null if it never was.</summary>
     public DateTimeOffset? LoadedAt => snapshot.LoadedAt;
 
-    /// <summary>The earliest day the cache holds.</summary>
     public DateOnly WindowStart => UtcClock.Today.AddDays(-365 * options.Value.CacheHistoryYears);
 
-    /// <summary>Reads the prices from the database again. On failure the current prices stay, and the answer is false.</summary>
+    /// <summary>False when the database could not be read. The current prices then stay.</summary>
     public async Task<bool> LoadAsync()
     {
         try
@@ -54,7 +50,6 @@ public sealed class PriceCache(PriceStore priceStore, IOptions<RandataOptions> o
         return new { Symbols = histories.Count, TotalRows = CountRows(histories), LoadedAt = loadedAt };
     }
 
-    /// <summary>What the cache holds per symbol, and roughly how much memory it takes.</summary>
     public object Details()
     {
         var (histories, loadedAt) = snapshot;

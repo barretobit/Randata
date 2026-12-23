@@ -5,10 +5,6 @@ using Microsoft.Extensions.Options;
 
 namespace RandataApi.Infrastructure;
 
-/// <summary>
-/// Lets a request through only with the right X-Admin-Key header.
-/// Without a configured key every admin endpoint is disabled.
-/// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class RequireAdminKeyAttribute : Attribute, IAuthorizationFilter
 {

@@ -12,14 +12,10 @@ public sealed record AddAssetRequest([Required] string Symbol, string? Name, str
 
 public sealed record OnboardAssetRequest([Required] string Symbol, string? Name, string? AssetType);
 
-/// <param name="Name">New name, or null to keep it.</param>
-/// <param name="Properties">Properties to set; one set to null is removed, the others stay.</param>
 public sealed record UpdateAssetRequest([MaxLength(100)] string? Name, Dictionary<string, JsonElement>? Properties);
 
-/// <summary>Managing the catalog, downloads, the cache and logs. Every request needs the X-Admin-Key header.</summary>
 [ApiController]
 [RequireAdminKey]
-[Tags("Finance: admin")]
 [Route("finance")]
 public sealed class AdminController(
     AssetCatalog catalog, PriceCache priceCache, DataLoader dataLoader, AssetStore assetStore, PriceStore priceStore,
@@ -28,13 +24,11 @@ public sealed class AdminController(
     // A property with one of these names would hide the asset's own field.
     private static readonly string[] ReservedPropertyNames = ["symbol", "name"];
 
-    // ---- Catalog
-
-    /// <summary>Every tracked asset, from the database</summary>
+    /// <summary>List assets</summary>
     [HttpGet("admin/assets")]
     public async Task<object> GetAssets() => new { Assets = await assetStore.GetAllAsync() };
 
-    /// <summary>Whether Yahoo knows a symbol, with its name, type and currency</summary>
+    /// <summary>Check symbol on Yahoo</summary>
     [HttpGet("admin/assets/check")]
     public async Task<object> CheckSymbol([Required] string symbol)
     {
@@ -63,8 +57,7 @@ public sealed class AdminController(
         };
     }
 
-    /// <summary>Adds a symbol to the catalog. Yahoo fills in the name and type that are left out</summary>
-    /// <remarks>Its history is not downloaded: use "onboard" for both in one step.</remarks>
+    /// <summary>Add asset</summary>
     [HttpPost("admin/assets")]
     public async Task<Asset> AddAsset(AddAssetRequest request)
     {
@@ -73,7 +66,7 @@ public sealed class AdminController(
         return asset;
     }
 
-    /// <summary>Adds a symbol to the catalog and downloads its history</summary>
+    /// <summary>Add asset with history</summary>
     [HttpPost("admin/assets/onboard")]
     public async Task<object> OnboardAsset(OnboardAssetRequest request)
     {
@@ -94,7 +87,8 @@ public sealed class AdminController(
         return new { Status = "done", Asset = asset, RowsWritten = rowsWritten, Latest = await priceStore.GetLatestBarAsync(asset.Symbol) };
     }
 
-    /// <summary>Changes the name or properties of a tracked asset. What the body leaves out stays as it is</summary>
+    /// <summary>Update asset</summary>
+    /// <remarks>A property set to null is removed.</remarks>
     [HttpPatch("admin/assets/{symbol}")]
     public async Task<Asset> UpdateAsset(string symbol, UpdateAssetRequest request)
     {
@@ -113,9 +107,7 @@ public sealed class AdminController(
         return updated;
     }
 
-    // ---- Downloads of one symbol
-
-    /// <summary>Downloads the full history of any Yahoo symbol, tracked or not</summary>
+    /// <summary>Download symbol history</summary>
     [HttpPost("admin/backfill-symbol")]
     public async Task<object> BackfillSymbol([Required] string symbol)
     {
@@ -130,7 +122,7 @@ public sealed class AdminController(
         };
     }
 
-    /// <summary>Downloads the full history of one tracked asset</summary>
+    /// <summary>Download asset history</summary>
     [HttpPost("admin/assets/{symbol}/backfill")]
     public async Task<object> BackfillAsset(string symbol)
     {
@@ -138,21 +130,21 @@ public sealed class AdminController(
         return await BackfillSymbol(symbol);
     }
 
-    // ---- Jobs over every symbol: one at a time, 409 while another one runs
-
-    /// <summary>Downloads the full history of every tracked asset. Takes many minutes</summary>
+    /// <summary>Download all histories</summary>
+    /// <remarks>Takes many minutes.</remarks>
     [HttpPost("admin/backfill")]
     public Task<object> BackfillAll() => RunJobAsync(bulkJobs.BackfillAllAsync);
 
-    /// <summary>Downloads the full history of the assets that lack some of it. Slow, so Yahoo does not block the server</summary>
+    /// <summary>Download missing histories</summary>
+    /// <remarks>Takes many minutes.</remarks>
     [HttpPost("admin/backfill-missing")]
     public Task<object> BackfillMissing() => RunJobAsync(bulkJobs.BackfillMissingAsync);
 
-    /// <summary>Runs the nightly ingestion now</summary>
+    /// <summary>Run nightly ingestion</summary>
     [HttpPost("admin/ingest-daily")]
     public Task<object> IngestDaily() => RunJobAsync(bulkJobs.IngestDailyAsync);
 
-    /// <summary>Stores the first trading day of every asset that has none yet</summary>
+    /// <summary>Download inception dates</summary>
     [HttpPost("admin/assets/backfill-inception-dates")]
     public async Task<object> BackfillInceptionDates()
     {
@@ -165,13 +157,11 @@ public sealed class AdminController(
         };
     }
 
-    // ---- Cache, logs and database
-
-    /// <summary>What the price cache holds per symbol, and how much memory it takes</summary>
+    /// <summary>Cache details</summary>
     [HttpGet("admin/cache/details")]
     public object GetCacheDetails() => priceCache.Details();
 
-    /// <summary>Loads the catalog and the prices from the database again. Downloads nothing from Yahoo</summary>
+    /// <summary>Reload cache</summary>
     [HttpPost("admin/cache/refresh")]
     public async Task<object> RefreshCache()
     {
@@ -186,7 +176,7 @@ public sealed class AdminController(
         };
     }
 
-    /// <summary>Logs of the ingestion jobs of the last 7 days, newest first</summary>
+    /// <summary>Logs, last 7 days</summary>
     [HttpGet("logs")]
     public async Task<object> GetRecentLogs()
     {
@@ -194,11 +184,10 @@ public sealed class AdminController(
         return new { logs.Count, Logs = logs };
     }
 
-    /// <summary>Finds out why the database cannot be reached. Takes up to 35 seconds and changes nothing</summary>
+    /// <summary>Check database connection</summary>
     [HttpGet("admin/database/check")]
     public Task<object> CheckDatabase() => connectionCheck.RunAsync();
 
-    /// <summary>Applies property changes: a value sets the property, null removes it, the others stay.</summary>
     public static Dictionary<string, JsonElement> MergeProperties(
         Dictionary<string, JsonElement> current, Dictionary<string, JsonElement> changes)
     {
@@ -211,7 +200,6 @@ public sealed class AdminController(
         return merged;
     }
 
-    /// <summary>Adds an asset, with the details Yahoo has for it. What the request gives wins over Yahoo.</summary>
     private async Task<Asset> AddToCatalogAsync(
         string symbol, string? name, string? assetType, Dictionary<string, JsonElement>? properties = null)
     {
@@ -246,7 +234,6 @@ public sealed class AdminController(
         await assetStore.GetAsync(symbol) ?? throw ApiException.NotFound(
             $"Symbol '{symbol}' is not in the assets table. Add it first via POST /finance/admin/assets.");
 
-    /// <summary>Runs a job, then answers with the stored rows and the latest bar of every symbol.</summary>
     private async Task<object> RunJobAsync(Func<Task<List<SymbolResult>>> job)
     {
         var resultBySymbol = (await job()).ToDictionary(result => result.Symbol);

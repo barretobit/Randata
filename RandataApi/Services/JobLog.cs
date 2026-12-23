@@ -3,7 +3,6 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>Writes what the ingestion jobs do to the server log and to the api_logs table.</summary>
 public sealed class JobLog(LogStore logStore, ILogger<JobLog> logger)
 {
     private const string LoggerName = "ingestion";
@@ -14,7 +13,6 @@ public sealed class JobLog(LogStore logStore, ILogger<JobLog> logger)
     public Task WarningAsync(string message, string? symbol = null) =>
         WriteAsync(new ApiLogEntry("WARNING", LoggerName, message) { Symbol = symbol });
 
-    /// <summary>Records a failure as "message: error".</summary>
     public Task ErrorAsync(string message, Exception error, string? symbol = null, TimeSpan? duration = null)
     {
         var errorText = $"{error.GetType().Name}: {error.Message}";

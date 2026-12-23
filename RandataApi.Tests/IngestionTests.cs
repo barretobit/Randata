@@ -5,7 +5,6 @@ using RandataApi.Services;
 
 namespace RandataApi.Tests;
 
-/// <summary>The decisions of the ingestion jobs that need no database.</summary>
 public sealed class IngestionTests
 {
     private static readonly DateOnly WindowStart = new(2016, 12, 23);

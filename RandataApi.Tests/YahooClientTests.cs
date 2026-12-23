@@ -110,7 +110,6 @@ public sealed class YahooClientTests
         return new YahooClient(httpClient, Options.Create(new RandataOptions()), NullLogger<YahooClient>.Instance);
     }
 
-    /// <summary>Gives the prepared answers one after the other.</summary>
     private sealed class FakeYahoo((HttpStatusCode Status, string Body)[] answers) : HttpMessageHandler
     {
         public List<string> RequestedPaths { get; } = [];

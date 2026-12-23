@@ -4,7 +4,6 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>Runs the ingestion and the history purge once a day, at the times in the settings.</summary>
 public sealed class NightlyJobs(
     BulkJobs bulkJobs, DataLoader dataLoader, LogStore logStore, IOptions<RandataOptions> options, ILogger<NightlyJobs> logger)
     : BackgroundService
@@ -21,7 +20,6 @@ public sealed class NightlyJobs(
             RunDailyAsync("history purge", options.Value.HistoryPurgeTimeUtc, bulkJobs.PurgeOldHistoryAsync, stoppingToken));
     }
 
-    /// <summary>The next moment, strictly after <paramref name="now"/>, that it is <paramref name="time"/> o'clock.</summary>
     public static DateTime NextRun(DateTime now, TimeOnly time)
     {
         var today = now.Date + time.ToTimeSpan();

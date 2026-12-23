@@ -5,7 +5,6 @@ using RandataApi.Services;
 
 namespace RandataApi.Infrastructure;
 
-/// <summary>Turns every exception of a request into a JSON answer: { "detail": "..." }.</summary>
 public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)

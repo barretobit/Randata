@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace RandataApi.Infrastructure;
 
-/// <summary>Writes the date and time columns of the database as "2026-12-23 21:30:00".</summary>
 public sealed class DatabaseDateTimeConverter : JsonConverter<DateTime>
 {
     private const string Format = "yyyy-MM-dd HH:mm:ss";

@@ -6,17 +6,10 @@ using RandataApi.Services;
 
 namespace RandataApi.Controllers;
 
-/// <summary>
-/// Prices by kind of asset: the latest bar of all, the latest bar of one, the full history of one.
-/// Prices are in the asset's "currency" as Yahoo names it; "GBp" is pence. The newest bar can still be in
-/// progress: the next nightly run replaces it with the final one.
-/// </summary>
 [ApiController]
-[Tags("Finance: market")]
 [Route("finance")]
 public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore) : ControllerBase
 {
-    /// <summary>How one kind of asset is found from the URL, and which fields its answers have.</summary>
     private sealed record AssetClass(
         string AssetType, string Label, Func<CatalogEntry, string, bool> Matches, params string[] Fields);
 
@@ -38,75 +31,87 @@ public sealed class MarketController(AssetCatalog catalog, PriceStore priceStore
     private static readonly AssetClass Crypto = new(
         AssetTypes.Crypto, "Cryptocurrency", (entry, symbol) => IsSame(entry.Symbol, symbol), "display", "currency");
 
-    /// <summary>Latest rate of every FX pair</summary>
+    /// <summary>FX rates</summary>
     [HttpGet("fx/rates")]
     public Task<IEnumerable<object>> GetFxRates() => GetLatestOfAllAsync(Fx);
 
-    /// <summary>Latest rate of one FX pair, for example EURUSD</summary>
+    /// <summary>FX rate</summary>
+    /// <param name="pair">Example: EURUSD</param>
     [HttpGet("fx/rates/{pair}")]
     public Task<object> GetFxRate(string pair) => GetLatestAsync(Fx, pair);
 
-    /// <summary>Full history of one FX pair, for example EURUSD</summary>
+    /// <summary>FX rate history</summary>
+    /// <param name="pair">Example: EURUSD</param>
     [HttpGet("fx/rates/{pair}/history")]
     public Task<object> GetFxHistory(string pair) => GetHistoryAsync(Fx, pair);
 
-    /// <summary>Latest value of every index</summary>
+    /// <summary>Indexes</summary>
     [HttpGet("indexes")]
     public Task<IEnumerable<object>> GetIndexes() => GetLatestOfAllAsync(Indexes);
 
-    /// <summary>Latest value of one index, without the ^, for example GSPC</summary>
+    /// <summary>Index</summary>
+    /// <param name="symbol">Without the ^. Example: GSPC</param>
     [HttpGet("indexes/{symbol}")]
     public Task<object> GetIndex(string symbol) => GetLatestAsync(Indexes, symbol);
 
-    /// <summary>Full history of one index, without the ^, for example GSPC</summary>
+    /// <summary>Index history</summary>
+    /// <param name="symbol">Without the ^. Example: GSPC</param>
     [HttpGet("indexes/{symbol}/history")]
     public Task<object> GetIndexHistory(string symbol) => GetHistoryAsync(Indexes, symbol);
 
-    /// <summary>Latest price of every precious metal</summary>
+    /// <summary>Metals</summary>
     [HttpGet("metals")]
     public Task<IEnumerable<object>> GetMetals() => GetLatestOfAllAsync(Metals);
 
-    /// <summary>Latest price of one precious metal, by name, for example gold</summary>
+    /// <summary>Metal</summary>
+    /// <param name="metal">Example: gold</param>
     [HttpGet("metals/{metal}")]
     public Task<object> GetMetal(string metal) => GetLatestAsync(Metals, metal);
 
-    /// <summary>Full history of one precious metal, by name, for example gold</summary>
+    /// <summary>Metal history</summary>
+    /// <param name="metal">Example: gold</param>
     [HttpGet("metals/{metal}/history")]
     public Task<object> GetMetalHistory(string metal) => GetHistoryAsync(Metals, metal);
 
-    /// <summary>Latest price of every stock</summary>
+    /// <summary>Stocks</summary>
     [HttpGet("stocks")]
     public Task<IEnumerable<object>> GetStocks() => GetLatestOfAllAsync(Stocks);
 
-    /// <summary>Latest price of one stock, for example NVDA</summary>
+    /// <summary>Stock</summary>
+    /// <param name="symbol">Example: NVDA</param>
     [HttpGet("stocks/{symbol}")]
     public Task<object> GetStock(string symbol) => GetLatestAsync(Stocks, symbol);
 
-    /// <summary>Full history of one stock, for example NVDA</summary>
+    /// <summary>Stock history</summary>
+    /// <param name="symbol">Example: NVDA</param>
     [HttpGet("stocks/{symbol}/history")]
     public Task<object> GetStockHistory(string symbol) => GetHistoryAsync(Stocks, symbol);
 
-    /// <summary>Latest price of every ETF</summary>
+    /// <summary>ETFs</summary>
     [HttpGet("etfs")]
     public Task<IEnumerable<object>> GetEtfs() => GetLatestOfAllAsync(Etfs);
 
-    /// <summary>Latest price of one ETF, for example VOO</summary>
+    /// <summary>ETF</summary>
+    /// <param name="symbol">Example: VOO</param>
     [HttpGet("etfs/{symbol}")]
     public Task<object> GetEtf(string symbol) => GetLatestAsync(Etfs, symbol);
 
-    /// <summary>Full history of one ETF, for example VOO</summary>
+    /// <summary>ETF history</summary>
+    /// <param name="symbol">Example: VOO</param>
     [HttpGet("etfs/{symbol}/history")]
     public Task<object> GetEtfHistory(string symbol) => GetHistoryAsync(Etfs, symbol);
 
-    /// <summary>Latest price of every cryptocurrency</summary>
+    /// <summary>Cryptocurrencies</summary>
     [HttpGet("crypto")]
     public Task<IEnumerable<object>> GetCrypto() => GetLatestOfAllAsync(Crypto);
 
-    /// <summary>Latest price of one cryptocurrency, for example BTC-USD</summary>
+    /// <summary>Cryptocurrency</summary>
+    /// <param name="symbol">Example: BTC-USD</param>
     [HttpGet("crypto/{symbol}")]
     public Task<object> GetCryptoAsset(string symbol) => GetLatestAsync(Crypto, symbol);
 
-    /// <summary>Full history of one cryptocurrency, for example BTC-USD</summary>
+    /// <summary>Cryptocurrency history</summary>
+    /// <param name="symbol">Example: BTC-USD</param>
     [HttpGet("crypto/{symbol}/history")]
     public Task<object> GetCryptoHistory(string symbol) => GetHistoryAsync(Crypto, symbol);
 

@@ -7,10 +7,7 @@ namespace RandataApi.Controllers;
 
 public static class ControllerExtensions
 {
-    /// <summary>
-    /// Sends a gzip-compressed JSON document as it is, or unpacked to the rare client that does not accept gzip.
-    /// A browser that still has the same document gets a short 304 answer instead.
-    /// </summary>
+    /// <summary>Sends the compressed document as it is. Only clients without gzip support get it unpacked.</summary>
     public static FileResult GzippedJson(this ControllerBase controller, GzippedDocument document)
     {
         const string contentType = "application/json";

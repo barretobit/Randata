@@ -5,10 +5,7 @@ namespace RandataApi.Services;
 
 public sealed record AuditResult(int Repaired, int Unresolved, int Deferred);
 
-/// <summary>
-/// Looks for wrong bars that are already stored and replaces them when Yahoo now has good ones.
-/// Every suspicious range is tried once per AuditCycleDays, so Yahoo is not asked for the same range every night.
-/// </summary>
+/// <summary>Replaces wrong stored bars when Yahoo now has good ones.</summary>
 public sealed class HistoryAudit(
     YahooClient yahoo, PriceStore priceStore, JobLog jobLog, IOptions<RandataOptions> options, ILogger<HistoryAudit> logger)
 {
@@ -58,7 +55,6 @@ public sealed class HistoryAudit(
         return result;
     }
 
-    /// <summary>Splits sorted dates into groups that are at most <see cref="MaxDaysBetweenDates"/> days apart.</summary>
     public static List<List<DateOnly>> GroupNearbyDates(IEnumerable<DateOnly> dates)
     {
         var groups = new List<List<DateOnly>>();
@@ -72,7 +68,6 @@ public sealed class HistoryAudit(
         return groups;
     }
 
-    /// <summary>Replaces the bars of a range that Yahoo has good values for. Returns how many.</summary>
     private async Task<int> RepairAsync(SuspiciousRange range)
     {
         // The 90 days before show how much this symbol normally moves.

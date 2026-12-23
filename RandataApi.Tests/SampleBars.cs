@@ -2,7 +2,6 @@ using RandataApi.Models;
 
 namespace RandataApi.Tests;
 
-/// <summary>Made-up price bars for the tests.</summary>
 public static class SampleBars
 {
     public static readonly DateOnly FirstDay = new(2024, 1, 1);
@@ -23,7 +22,6 @@ public static class SampleBars
         return bars;
     }
 
-    /// <summary>Multiplies every price of a bar.</summary>
     public static PriceBar Scale(this PriceBar bar, double factor) =>
         bar with { Open = bar.Open * factor, High = bar.High * factor, Low = bar.Low * factor, Close = bar.Close * factor };
 }

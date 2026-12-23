@@ -3,10 +3,8 @@ using RandataApi.Models;
 
 namespace RandataApi.Data;
 
-/// <summary>The dividends table: cash dividends per share, by ex-dividend date.</summary>
 public sealed class DividendStore(Database database)
 {
-    /// <summary>Every dividend from a date on, sorted by symbol then date.</summary>
     public async Task<List<Dividend>> GetSinceAsync(DateOnly start)
     {
         await using var connection = await database.OpenAsync();
@@ -16,7 +14,6 @@ public sealed class DividendStore(Database database)
         return rows.AsList();
     }
 
-    /// <summary>Inserts dividends, replacing the ones already stored.</summary>
     public async Task SaveAsync(IReadOnlyCollection<Dividend> dividends)
     {
         if (dividends.Count == 0) return;
@@ -28,7 +25,6 @@ public sealed class DividendStore(Database database)
         await transaction.CommitAsync();
     }
 
-    /// <summary>Deletes the dividends before a date. Returns how many rows were removed.</summary>
     public async Task<int> DeleteBeforeAsync(DateOnly cutoff)
     {
         await using var connection = await database.OpenAsync();

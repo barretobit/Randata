@@ -5,12 +5,10 @@ using RandataApi.Models;
 
 namespace RandataApi.Data;
 
-/// <summary>The assets table: every symbol the API tracks.</summary>
 public sealed class AssetStore(Database database)
 {
     private const string Columns = "symbol, name, asset_type, properties, inception_date";
 
-    /// <summary>Every tracked asset, in the order they were added.</summary>
     public async Task<List<Asset>> GetAllAsync()
     {
         await using var connection = await database.OpenAsync();
@@ -26,7 +24,6 @@ public sealed class AssetStore(Database database)
         return row?.ToAsset();
     }
 
-    /// <summary>Adds an asset. Returns false when its symbol is already tracked.</summary>
     public async Task<bool> AddAsync(Asset asset)
     {
         await using var connection = await database.OpenAsync();
@@ -46,7 +43,6 @@ public sealed class AssetStore(Database database)
         }
     }
 
-    /// <summary>Stores the name and properties of an asset that is already tracked.</summary>
     public async Task UpdateAsync(Asset asset)
     {
         await using var connection = await database.OpenAsync();
@@ -55,7 +51,6 @@ public sealed class AssetStore(Database database)
             new { asset.Symbol, asset.Name, properties = JsonSerializer.Serialize(asset.Properties) });
     }
 
-    /// <summary>Stores the price currency of a tracked asset that has none yet. Returns whether it was stored.</summary>
     public async Task<bool> SetCurrencyIfMissingAsync(string symbol, string currency)
     {
         await using var connection = await database.OpenAsync();
@@ -69,7 +64,6 @@ public sealed class AssetStore(Database database)
         return changedRows > 0;
     }
 
-    /// <summary>Stores the first trading day of an asset that has none yet.</summary>
     public async Task SetInceptionDateIfMissingAsync(string symbol, DateOnly inceptionDate)
     {
         await using var connection = await database.OpenAsync();
@@ -78,7 +72,6 @@ public sealed class AssetStore(Database database)
             new { symbol, inceptionDate });
     }
 
-    /// <summary>A row as stored: the properties are JSON text.</summary>
     private sealed record Row
     {
         public string Symbol { get; init; } = "";

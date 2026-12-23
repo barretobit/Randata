@@ -3,17 +3,13 @@ using Microsoft.Extensions.Options;
 
 namespace RandataApi.Services;
 
-/// <summary>Loads everything the API holds in memory: at startup, and after new prices were stored.</summary>
 public sealed class DataLoader(
     AssetCatalog catalog, PriceCache priceCache, DocumentCache documents, HistoryDocuments historyDocuments,
     MarketOverview marketOverview, IOptions<RandataOptions> options, ILogger<DataLoader> logger)
 {
     public const string OverviewDocument = "overview";
 
-    /// <summary>
-    /// Loads the catalog and the price cache, then prepares the large answers in the background.
-    /// Returns false when the prices could not be read; the ones in memory then stay.
-    /// </summary>
+    /// <summary>False when the prices could not be read. The ones in memory then stay.</summary>
     public async Task<bool> LoadAsync()
     {
         await catalog.LoadAsync();

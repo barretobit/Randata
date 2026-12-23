@@ -24,7 +24,6 @@ builder.Services.AddSingleton<AssetStore>();
 builder.Services.AddSingleton<DividendStore>();
 builder.Services.AddSingleton<LogStore>();
 builder.Services.AddSingleton<HomeStore>();
-builder.Services.AddSingleton<StoredFileStore>();
 
 builder.Services.AddSingleton<AssetCatalog>();
 builder.Services.AddSingleton<PriceCache>();
@@ -73,7 +72,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi("openapi", options => options.AddDocumentTransformer<AdminKeyDocumentTransformer>());
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
-// Any website may read the API. It uses no cookies, so a website cannot act in the name of its visitor.
+// Safe for any website: the API uses no cookies.
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
 
@@ -90,12 +89,14 @@ app.UseStatusCodePages(context =>
 });
 app.MapControllers();
 app.MapOpenApi("/{documentName}.json");
-app.MapScalarApiReference("/docs", options => options.WithOpenApiRoutePattern("/{documentName}.json").AddDocument("openapi"));
+app.MapScalarApiReference("/docs", options => options
+    .WithOpenApiRoutePattern("/{documentName}.json").AddDocument("openapi")
+    .HideModels().HideClientButton().HideDeveloperTools().HideOpenInAiLinks().DisableAgent().DisableMcp());
 
-// Before the first request, so nobody sees an empty catalog. A database that is down does not stop the API.
+// Before the first request, so nobody sees an empty catalog.
 await app.Services.GetRequiredService<DataLoader>().LoadAsync();
 
 app.Run();
 
-/// <summary>Visible to the tests.</summary>
+// Visible to the tests.
 public partial class Program;

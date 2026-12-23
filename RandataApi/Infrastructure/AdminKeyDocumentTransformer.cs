@@ -3,7 +3,6 @@ using Microsoft.OpenApi;
 
 namespace RandataApi.Infrastructure;
 
-/// <summary>Adds the X-Admin-Key header to the API documentation, so the admin endpoints can be tried from /docs.</summary>
 public sealed class AdminKeyDocumentTransformer : IOpenApiDocumentTransformer
 {
     public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)

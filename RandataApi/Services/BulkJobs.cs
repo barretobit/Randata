@@ -5,14 +5,12 @@ using RandataApi.Models;
 
 namespace RandataApi.Services;
 
-/// <summary>A job was started while another one is still running.</summary>
 public sealed class JobAlreadyRunningException(string jobName)
     : Exception($"Cannot start {jobName}: another ingestion or backfill job is still running.");
 
-/// <summary>What a job did for one symbol: the number of stored bars, or the error that stopped it.</summary>
 public sealed record SymbolResult(string Symbol, int RowsWritten, string? Error = null);
 
-/// <summary>The jobs that work through every symbol. Only one of them runs at a time.</summary>
+/// <summary>The jobs over every symbol. Only one runs at a time.</summary>
 public sealed class BulkJobs(
     SymbolIngestion ingestion, HistoryAudit audit, YahooClient yahoo, PriceStore priceStore, DividendStore dividendStore,
     AssetStore assetStore, LogStore logStore, JobLog jobLog, IOptions<RandataOptions> options, ILogger<BulkJobs> logger) : IDisposable
@@ -20,7 +18,6 @@ public sealed class BulkJobs(
     private readonly RandataOptions options = options.Value;
     private readonly SemaphoreSlim jobLock = new(1, 1);
 
-    /// <summary>Downloads the full history of every tracked asset.</summary>
     public Task<List<SymbolResult>> BackfillAllAsync() => RunAloneAsync("full backfill", async () =>
     {
         var assets = await assetStore.GetAllAsync();
@@ -28,7 +25,6 @@ public sealed class BulkJobs(
             symbol => ingestion.BackfillAsync(symbol, options.BackfillPace.RetryBaseSeconds));
     });
 
-    /// <summary>Downloads the full history of the tracked assets whose stored history starts too late. Slow on purpose.</summary>
     public Task<List<SymbolResult>> BackfillMissingAsync() => RunAloneAsync("missing-history backfill", async () =>
     {
         var assets = await assetStore.GetAllAsync();
@@ -41,10 +37,7 @@ public sealed class BulkJobs(
             symbol => ingestion.BackfillAsync(symbol, options.SlowBackfillPace.RetryBaseSeconds));
     });
 
-    /// <summary>
-    /// Stores the first trading day of every asset that has none yet. It tells a young asset apart from one with
-    /// missing history. The answer holds the date, null when Yahoo has none, or "ERROR: ..." per symbol.
-    /// </summary>
+    /// <summary>Per symbol the date, null when Yahoo has none, or "ERROR: ...".</summary>
     public Task<Dictionary<string, string?>> BackfillInceptionDatesAsync() => RunAloneAsync("inception date backfill", async () =>
     {
         var results = new Dictionary<string, string?>();
@@ -68,10 +61,7 @@ public sealed class BulkJobs(
         return results;
     });
 
-    /// <summary>
-    /// The nightly ingestion: new bars for every symbol, holes filled, then the audit of the stored history.
-    /// Writes a start row and a summary row to api_logs, so a start without a summary means that the run died.
-    /// </summary>
+    /// <summary>A start row without a summary row in api_logs means that the run died.</summary>
     public Task<List<SymbolResult>> IngestDailyAsync() => RunAloneAsync("daily ingestion", async () =>
     {
         var stopwatch = Stopwatch.StartNew();
@@ -91,7 +81,6 @@ public sealed class BulkJobs(
         }
     });
 
-    /// <summary>Deletes prices and dividends older than HistoryYears.</summary>
     public Task PurgeOldHistoryAsync() => RunAloneAsync("history purge", async () =>
     {
         var cutoff = SymbolIngestion.FirstDayOfHistory(UtcClock.Today, options.HistoryYears);
@@ -104,10 +93,7 @@ public sealed class BulkJobs(
 
     public void Dispose() => jobLock.Dispose();
 
-    /// <summary>
-    /// Whether the stored history reaches back to the start of the window, or to the first trading day of an asset
-    /// that is younger. Some days are allowed for weekends and holidays.
-    /// </summary>
+    /// <summary>Whether the history reaches back to the start of the window, or to the first trading day of a younger asset.</summary>
     public static bool HasFullHistory(Asset asset, HistoryCoverage? coverage, DateOnly windowStart, int graceDays)
     {
         if (coverage is null) return false;
@@ -153,7 +139,7 @@ public sealed class BulkJobs(
         });
     }
 
-    /// <summary>Does the same for every symbol, with a pause in between. A symbol that fails does not stop the others.</summary>
+    /// <summary>A symbol that fails does not stop the others.</summary>
     private async Task<List<SymbolResult>> ForEachSymbolAsync(IEnumerable<string> symbols, Pace pace, Func<string, Task<int>> action)
     {
         var results = new List<SymbolResult>();

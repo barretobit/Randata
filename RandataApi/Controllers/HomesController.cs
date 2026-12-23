@@ -8,13 +8,11 @@ namespace RandataApi.Controllers;
 
 public sealed record HomeLoginRequest([Required] string User, [Required] string Pass);
 
-/// <summary>Real-estate listings with their visits and links.</summary>
 [ApiController]
-[Tags("Homes")]
 [Route("homes")]
 public sealed class HomesController(HomeStore store) : ControllerBase
 {
-    /// <summary>Checks a user name and password, and answers with the user_id for the other requests</summary>
+    /// <summary>Log in</summary>
     [HttpPost("auth/login")]
     public async Task<object> Login(HomeLoginRequest request)
     {
@@ -24,11 +22,11 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { UserId = user.Id, request.User, user.CombinedIncome, Authenticated = true };
     }
 
-    /// <summary>Adds a home. Every field except user_id is optional</summary>
+    /// <summary>Add home</summary>
     [HttpPost]
     public async Task<object> AddHome(NewHome home) => new { Status = "created", Id = await store.AddHomeAsync(home) };
 
-    /// <summary>The homes of one user, last changed first</summary>
+    /// <summary>List homes</summary>
     [HttpGet]
     public async Task<object> GetHomes([FromQuery(Name = "user_id"), Required] long? userId)
     {
@@ -36,7 +34,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { UserId = userId, homes.Count, Homes = homes };
     }
 
-    /// <summary>One home with its visits and links</summary>
+    /// <summary>Home with visits and links</summary>
     [HttpGet("{homeId:long}")]
     public async Task<Home> GetHome(long homeId) => await RequireHomeAsync(homeId) with
     {
@@ -44,7 +42,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         Links = await store.GetLinksAsync(homeId),
     };
 
-    /// <summary>Changes the fields that are sent, the others stay</summary>
+    /// <summary>Update home</summary>
     [HttpPut("{homeId:long}")]
     public async Task<object> UpdateHome(long homeId, HomeFields fields)
     {
@@ -54,14 +52,12 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return Updated(homeId);
     }
 
-    /// <summary>Deletes a home with its visits and links</summary>
+    /// <summary>Delete home</summary>
     [HttpDelete("{homeId:long}")]
     public async Task<object> DeleteHome(long homeId) =>
         await store.DeleteHomeAsync(homeId) ? Deleted(homeId) : throw ApiException.NotFound("Home not found.");
 
-    // ---- Visits
-
-    /// <summary>Adds a visit. Date and time are optional</summary>
+    /// <summary>Add visit</summary>
     [HttpPost("{homeId:long}/visits")]
     public async Task<object> AddVisit(long homeId, VisitFields visit)
     {
@@ -69,7 +65,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { Status = "created", Id = await store.AddVisitAsync(homeId, visit), HomeId = homeId };
     }
 
-    /// <summary>The visits of one home, latest first</summary>
+    /// <summary>List visits</summary>
     [HttpGet("{homeId:long}/visits")]
     public async Task<object> GetVisits(long homeId)
     {
@@ -78,7 +74,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { HomeId = homeId, visits.Count, Visits = visits };
     }
 
-    /// <summary>Changes the date or time of a visit</summary>
+    /// <summary>Update visit</summary>
     [HttpPut("{homeId:long}/visits/{visitId:long}")]
     public async Task<object> UpdateVisit(long homeId, long visitId, VisitFields visit)
     {
@@ -86,14 +82,12 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return await store.UpdateVisitAsync(homeId, visitId, visit) ? Updated(visitId) : throw ApiException.NotFound("Visit not found.");
     }
 
-    /// <summary>Deletes a visit</summary>
+    /// <summary>Delete visit</summary>
     [HttpDelete("{homeId:long}/visits/{visitId:long}")]
     public async Task<object> DeleteVisit(long homeId, long visitId) =>
         await store.DeleteVisitAsync(homeId, visitId) ? Deleted(visitId) : throw ApiException.NotFound("Visit not found.");
 
-    // ---- Links
-
-    /// <summary>Adds a link: a listing page, a map, ...</summary>
+    /// <summary>Add link</summary>
     [HttpPost("{homeId:long}/links")]
     public async Task<object> AddLink(long homeId, LinkFields link)
     {
@@ -101,7 +95,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { Status = "created", Id = await store.AddLinkAsync(homeId, link), HomeId = homeId };
     }
 
-    /// <summary>The links of one home</summary>
+    /// <summary>List links</summary>
     [HttpGet("{homeId:long}/links")]
     public async Task<object> GetLinks(long homeId)
     {
@@ -110,7 +104,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return new { HomeId = homeId, links.Count, Links = links };
     }
 
-    /// <summary>Changes the title or address of a link</summary>
+    /// <summary>Update link</summary>
     [HttpPut("{homeId:long}/links/{linkId:long}")]
     public async Task<object> UpdateLink(long homeId, long linkId, LinkFields link)
     {
@@ -118,7 +112,7 @@ public sealed class HomesController(HomeStore store) : ControllerBase
         return await store.UpdateLinkAsync(homeId, linkId, link) ? Updated(linkId) : throw ApiException.NotFound("Link not found.");
     }
 
-    /// <summary>Deletes a link</summary>
+    /// <summary>Delete link</summary>
     [HttpDelete("{homeId:long}/links/{linkId:long}")]
     public async Task<object> DeleteLink(long homeId, long linkId) =>
         await store.DeleteLinkAsync(homeId, linkId) ? Deleted(linkId) : throw ApiException.NotFound("Link not found.");

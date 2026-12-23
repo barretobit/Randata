@@ -1,14 +1,4 @@
--- Randata Finance API -- structured log table
---
--- Stores one row per ingestion/event logged by RandataApi/Data/LogStore.cs
--- (AddAsync). Intended to be queried from the dashboard or external tools
--- to see whether the daily (and backfill) fetches are succeeding, how long
--- each took, how many rows were written, and any errors.
---
--- Run this once against the application database (the one in the
--- "ConnectionStrings:Randata" setting), e.g.:
---   mysql -h <host> -P <port> -u <user> -p <database> < sql/create_api_logs.sql
-
+-- What the ingestion jobs did. Rows older than 90 days are deleted every night.
 CREATE TABLE IF NOT EXISTS api_logs (
     id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     recorded_at  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
