@@ -10,61 +10,61 @@
 
 An ASP.NET Core API that tracks daily prices of stocks, indexes, ETFs, precious metals, FX pairs and cryptocurrencies. The prices come from Yahoo Finance and are stored in a MySQL database. Includes Swiss favorites like the SMI. 🇨🇭
 
-It is hosted on MonsterASP.NET. All endpoints, with a form to try them, are at [randata.runasp.net/docs](https://randata.runasp.net/docs).
+All endpoints, with a form to try them, are at [randata.runasp.net/docs](https://randata.runasp.net/docs).
 
 ## Tracked assets (+250)
 
 The `assets` table in the database is the only source of the catalog. `GET /finance/assets` returns all of it.
 
-| Group | Number | Examples |
-| ----- | ------ | -------- |
-| Stocks | 196 | `NVDA`, `AAPL`, `NESN.SW`, `SAP.DE`, `7203.T`: United States, Switzerland, Germany, Japan and more |
-| ETFs | 23 | `VOO`, `QQQ`, `VT`, `CSSMI.SW` |
-| FX pairs | 17 | `EURUSD=X`, `CHFUSD=X`, `GBPUSD=X`, `JPYUSD=X` |
-| Indexes | 12 | `^GSPC` (S&P 500), `^SSMI` (SMI), `^GDAXI` (DAX), `^N225` (Nikkei 225) |
-| Cryptocurrencies | 8 | `BTC-USD`, `ETH-USD`, `SOL-USD` |
-| Metals and commodities | 6 | `GC=F` (gold), `SI=F` (silver), `CL=F` (crude oil) |
+| Group                  | Number | Examples                                                                                           |
+| ---------------------- | ------ | -------------------------------------------------------------------------------------------------- |
+| Stocks                 | 196    | `NVDA`, `AAPL`, `NESN.SW`, `SAP.DE`, `7203.T`: United States, Switzerland, Germany, Japan and more |
+| ETFs                   | 23     | `VOO`, `QQQ`, `VT`, `CSSMI.SW`                                                                     |
+| FX pairs               | 17     | `EURUSD=X`, `CHFUSD=X`, `GBPUSD=X`, `JPYUSD=X`                                                     |
+| Indexes                | 12     | `^GSPC` (S&P 500), `^SSMI` (SMI), `^GDAXI` (DAX), `^N225` (Nikkei 225)                             |
+| Cryptocurrencies       | 8      | `BTC-USD`, `ETH-USD`, `SOL-USD`                                                                    |
+| Metals and commodities | 6      | `GC=F` (gold), `SI=F` (silver), `CL=F` (crude oil)                                                 |
 
 The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an asset: it checks the symbol with Yahoo Finance, stores it, downloads its history and reloads the cache.
 
 ## Public endpoints
 
-| Method | Endpoint | Description |
-| ------ | -------- | ----------- |
-| GET | `/finance/fx/rates` | Latest rate of every FX pair |
-| GET | `/finance/fx/rates/{pair}` | Latest rate of one pair, for example `EURUSD` |
-| GET | `/finance/fx/rates/{pair}/history` | Full history of one pair |
-| GET | `/finance/indexes` | Latest value of every index |
-| GET | `/finance/indexes/{symbol}` | Latest value of one index, without the `^`, for example `GSPC` |
-| GET | `/finance/indexes/{symbol}/history` | Full history of one index |
-| GET | `/finance/metals` | Latest price of every metal |
-| GET | `/finance/metals/{metal}` | Latest price of one metal, by name, for example `gold` |
-| GET | `/finance/metals/{metal}/history` | Full history of one metal |
-| GET | `/finance/stocks` | Latest price of every stock |
-| GET | `/finance/stocks/{symbol}` | Latest price of one stock, for example `NVDA` |
-| GET | `/finance/stocks/{symbol}/history` | Full history of one stock |
-| GET | `/finance/etfs` | Latest price of every ETF |
-| GET | `/finance/etfs/{symbol}` | Latest price of one ETF, for example `VOO` |
-| GET | `/finance/etfs/{symbol}/history` | Full history of one ETF |
-| GET | `/finance/crypto` | Latest price of every cryptocurrency |
-| GET | `/finance/crypto/{symbol}` | Latest price of one cryptocurrency, for example `BTC-USD` |
-| GET | `/finance/crypto/{symbol}/history` | Full history of one cryptocurrency |
-| GET | `/finance/symbol/{symbol}` | Latest bar of any stored symbol, tracked or not |
-| GET | `/finance/symbol/{symbol}/history` | Full history of any stored symbol |
-| GET | `/finance/history/year/{year}` | One calendar year of every asset, one list per field: the fast way to load the full history |
-| GET | `/finance/history/range?from&to` | Bars of every asset between two dates, at most 50,000 (otherwise HTTP 413). The last year comes from memory |
-| GET | `/finance/history/all` | Every stored bar. `limit` is 50,000 by default and 500,000 at most. `count`, `from` and `to` come after `data` |
-| GET | `/finance/dividends` | Cash dividends per share of every asset, by ex-dividend date |
-| GET | `/finance/overview` | Small summary for phones (about 70 KB): latest close, the close each horizon (`1d` to `10y`, `ytd`) starts from, 52-week range and weekly line |
-| GET | `/finance/overview/{symbol}` | Every daily close of one asset, as two lists |
-| GET | `/finance/assets` | Every tracked asset, by group |
-| GET | `/finance/last-updated` | Latest stored day of every symbol |
-| GET | `/finance/logs/all` | Logs of the ingestion jobs of the last 90 days, newest first |
-| GET | `/finance/cache/status` | How much is in memory, and since when |
-| GET | `/finance/cache/all` | The last year of every asset, from memory |
-| GET | `/finance/cache/{group}` | The last year of `stocks`, `indexes`, `metals`, `etfs` or `cryptos`, from memory |
-| GET | `/finance/cache/{symbol}` | The last year of one symbol, from memory |
-| GET | `/health` | Whether the API is up, with its version and git commit. Does not use the database |
+| Method | Endpoint                            | Description                                                                                                                                    |
+| ------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/finance/fx/rates`                 | Latest rate of every FX pair                                                                                                                   |
+| GET    | `/finance/fx/rates/{pair}`          | Latest rate of one pair, for example `EURUSD`                                                                                                  |
+| GET    | `/finance/fx/rates/{pair}/history`  | Full history of one pair                                                                                                                       |
+| GET    | `/finance/indexes`                  | Latest value of every index                                                                                                                    |
+| GET    | `/finance/indexes/{symbol}`         | Latest value of one index, without the `^`, for example `GSPC`                                                                                 |
+| GET    | `/finance/indexes/{symbol}/history` | Full history of one index                                                                                                                      |
+| GET    | `/finance/metals`                   | Latest price of every metal                                                                                                                    |
+| GET    | `/finance/metals/{metal}`           | Latest price of one metal, by name, for example `gold`                                                                                         |
+| GET    | `/finance/metals/{metal}/history`   | Full history of one metal                                                                                                                      |
+| GET    | `/finance/stocks`                   | Latest price of every stock                                                                                                                    |
+| GET    | `/finance/stocks/{symbol}`          | Latest price of one stock, for example `NVDA`                                                                                                  |
+| GET    | `/finance/stocks/{symbol}/history`  | Full history of one stock                                                                                                                      |
+| GET    | `/finance/etfs`                     | Latest price of every ETF                                                                                                                      |
+| GET    | `/finance/etfs/{symbol}`            | Latest price of one ETF, for example `VOO`                                                                                                     |
+| GET    | `/finance/etfs/{symbol}/history`    | Full history of one ETF                                                                                                                        |
+| GET    | `/finance/crypto`                   | Latest price of every cryptocurrency                                                                                                           |
+| GET    | `/finance/crypto/{symbol}`          | Latest price of one cryptocurrency, for example `BTC-USD`                                                                                      |
+| GET    | `/finance/crypto/{symbol}/history`  | Full history of one cryptocurrency                                                                                                             |
+| GET    | `/finance/symbol/{symbol}`          | Latest bar of any stored symbol, tracked or not                                                                                                |
+| GET    | `/finance/symbol/{symbol}/history`  | Full history of any stored symbol                                                                                                              |
+| GET    | `/finance/history/year/{year}`      | One calendar year of every asset, one list per field: the fast way to load the full history                                                    |
+| GET    | `/finance/history/range?from&to`    | Bars of every asset between two dates, at most 50,000 (otherwise HTTP 413). The last year comes from memory                                    |
+| GET    | `/finance/history/all`              | Every stored bar. `limit` is 50,000 by default and 500,000 at most. `count`, `from` and `to` come after `data`                                 |
+| GET    | `/finance/dividends`                | Cash dividends per share of every asset, by ex-dividend date                                                                                   |
+| GET    | `/finance/overview`                 | Small summary for phones (about 70 KB): latest close, the close each horizon (`1d` to `10y`, `ytd`) starts from, 52-week range and weekly line |
+| GET    | `/finance/overview/{symbol}`        | Every daily close of one asset, as two lists                                                                                                   |
+| GET    | `/finance/assets`                   | Every tracked asset, by group                                                                                                                  |
+| GET    | `/finance/last-updated`             | Latest stored day of every symbol                                                                                                              |
+| GET    | `/finance/logs/all`                 | Logs of the ingestion jobs of the last 90 days, newest first                                                                                   |
+| GET    | `/finance/cache/status`             | How much is in memory, and since when                                                                                                          |
+| GET    | `/finance/cache/all`                | The last year of every asset, from memory                                                                                                      |
+| GET    | `/finance/cache/{group}`            | The last year of `stocks`, `indexes`, `metals`, `etfs` or `cryptos`, from memory                                                               |
+| GET    | `/finance/cache/{symbol}`           | The last year of one symbol, from memory                                                                                                       |
+| GET    | `/health`                           | Whether the API is up, with its version and git commit. Does not use the database                                                              |
 
 The API also serves `/homes` (real-estate listings with visits and links) and `/storage` (JSON documents protected by a password). See `/docs` for them.
 
@@ -78,90 +78,44 @@ The API also serves `/homes` (real-estate listings with visits and links) and `/
 
 They need the `X-Admin-Key` header with the `AdminKey` from the settings. Without a configured key they are disabled and answer HTTP 503.
 
-| Method | Endpoint | Description |
-| ------ | -------- | ----------- |
-| GET | `/finance/admin/assets` | Every tracked asset, from the database |
-| GET | `/finance/admin/assets/check?symbol=` | Whether Yahoo knows a symbol, with its name, type and currency |
-| POST | `/finance/admin/assets` | Adds an asset without its history. Yahoo fills in a missing name and type |
-| POST | `/finance/admin/assets/onboard` | Adds an asset and downloads its history |
-| PATCH | `/finance/admin/assets/{symbol}` | Changes the name or properties (`region`, `display`, `currency`, ...). `null` removes a property |
-| POST | `/finance/admin/assets/{symbol}/backfill` | Downloads the full history of one tracked asset |
-| POST | `/finance/admin/backfill-symbol?symbol=` | Downloads the full history of any Yahoo symbol |
-| POST | `/finance/admin/ingest-daily` | Runs the nightly ingestion now |
-| POST | `/finance/admin/backfill` | Downloads the full history of every tracked asset. Takes many minutes |
-| POST | `/finance/admin/backfill-missing` | Downloads the full history of the assets that lack some of it. Slow on purpose |
-| POST | `/finance/admin/assets/backfill-inception-dates` | Stores the first trading day of the assets that have none yet. Slow on purpose |
-| POST | `/finance/admin/cache/refresh` | Loads the catalog and the prices from the database again |
-| GET | `/finance/admin/cache/details` | What the cache holds per symbol, and how much memory it takes |
-| GET | `/finance/admin/database/check` | Finds out why the database cannot be reached. Takes up to 35 seconds |
-| GET | `/finance/logs` | Logs of the ingestion jobs of the last 7 days |
+| Method | Endpoint                                         | Description                                                                                      |
+| ------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| GET    | `/finance/admin/assets`                          | Every tracked asset, from the database                                                           |
+| GET    | `/finance/admin/assets/check?symbol=`            | Whether Yahoo knows a symbol, with its name, type and currency                                   |
+| POST   | `/finance/admin/assets`                          | Adds an asset without its history. Yahoo fills in a missing name and type                        |
+| POST   | `/finance/admin/assets/onboard`                  | Adds an asset and downloads its history                                                          |
+| PATCH  | `/finance/admin/assets/{symbol}`                 | Changes the name or properties (`region`, `display`, `currency`, ...). `null` removes a property |
+| POST   | `/finance/admin/assets/{symbol}/backfill`        | Downloads the full history of one tracked asset                                                  |
+| POST   | `/finance/admin/backfill-symbol?symbol=`         | Downloads the full history of any Yahoo symbol                                                   |
+| POST   | `/finance/admin/ingest-daily`                    | Runs the nightly ingestion now                                                                   |
+| POST   | `/finance/admin/backfill`                        | Downloads the full history of every tracked asset. Takes many minutes                            |
+| POST   | `/finance/admin/backfill-missing`                | Downloads the full history of the assets that lack some of it. Slow on purpose                   |
+| POST   | `/finance/admin/assets/backfill-inception-dates` | Stores the first trading day of the assets that have none yet. Slow on purpose                   |
+| POST   | `/finance/admin/cache/refresh`                   | Loads the catalog and the prices from the database again                                         |
+| GET    | `/finance/admin/cache/details`                   | What the cache holds per symbol, and how much memory it takes                                    |
+| GET    | `/finance/admin/database/check`                  | Finds out why the database cannot be reached. Takes up to 35 seconds                             |
+| GET    | `/finance/logs`                                  | Logs of the ingestion jobs of the last 7 days                                                    |
 
 Only one of the jobs over all symbols runs at a time: `ingest-daily`, `backfill`, `backfill-missing` and `backfill-inception-dates`. Starting a second one answers HTTP 409.
 
 ## Code layout
 
-| Folder | Content |
-| ------ | ------- |
-| `RandataApi/Controllers` | The endpoints |
-| `RandataApi/Services` | Yahoo downloads, price checks, caches, nightly jobs |
-| `RandataApi/Data` | All SQL queries |
-| `RandataApi/Models` | Assets, price bars, homes, files |
-| `RandataApi/Infrastructure` | Errors, admin key, passwords |
-| `RandataApi.Tests` | Tests |
-| `sql` | Scripts that create the database tables |
-
-## Settings
-
-Copy `RandataApi/appsettings.Example.json` twice and fill in the database connection and the admin key. Git ignores both copies.
-
-| File | Used by | Database server |
-| ---- | ------- | --------------- |
-| `appsettings.Production.json` | The website; `deploy.bat` uploads it | The private name, without `public` |
-| `appsettings.Development.json` | This computer | The public name; also set `"NightlyJobsEnabled": false` in `Randata` |
-
-All other settings and their default values are in [RandataApi/RandataOptions.cs](RandataApi/RandataOptions.cs). To change one, add it to the `Randata` section of the file.
-
-For a new database, run the `sql/create_*.sql` scripts once: `create_users_table.sql` first, then `create_homes_table.sql`, then the others in any order. `sql/migrate_finance_schema.sql` is only for a database made before `assets.inception_date` existed.
-
-## Run on this computer
-
-This needs the [.NET 10 SDK](https://dotnet.microsoft.com/download). Double-click `start.bat` and open http://localhost:5240/docs.
-
-**It uses the database in `appsettings.Development.json`.** If that is the live one, every POST, PUT, PATCH and DELETE changes real data.
-
-## Tests
-
-They need neither the database nor the internet.
-
-```powershell
-dotnet test
-```
-
-## Deploy
-
-Once, in the MonsterASP.NET control panel:
-
-1. Create the website and choose .NET 10.
-2. Activate Web Deploy and note the site name (`site12345`) and the password.
-3. Activate HTTPS.
-
-Then double-click `deploy.bat`. The first time it asks for the site name, the website address and the Web Deploy password. It remembers them in `deploy-settings.xml`, with the password encrypted for your Windows user. It publishes the API, then checks that the API answers and reaches the database.
-
-- The website must be used for this API only: files on it that are not part of the API are deleted.
-- Another website or a new password: `deploy.bat -NewSettings`.
-- Raise `<Version>` in `RandataApi/RandataApi.csproj` with every API change. `/health` shows it.
-
-### The database is not reached
-
-1. In `appsettings.Production.json`, replace the private database server name with the public one (`dbNNNNN.public.databaseasp.net`) and run `deploy.bat` again.
-2. Call `GET /finance/admin/database/check` with the `X-Admin-Key` header. Its conclusion names what fails.
+| Folder                      | Content                                             |
+| --------------------------- | --------------------------------------------------- |
+| `RandataApi/Controllers`    | The endpoints                                       |
+| `RandataApi/Services`       | Yahoo downloads, price checks, caches, nightly jobs |
+| `RandataApi/Data`           | All SQL queries                                     |
+| `RandataApi/Models`         | Assets, price bars, homes, files                    |
+| `RandataApi/Infrastructure` | Errors, admin key, passwords                        |
+| `RandataApi.Tests`          | Tests                                               |
+| `sql`                       | Scripts that create the database tables             |
 
 ## Nightly jobs
 
-| Job | Time (UTC) | Setting |
-| --- | ---------- | ------- |
-| Ingestion: downloads new prices | 21:30 | `IngestionTimeUtc` |
-| Purge: deletes prices and dividends older than 10 years | 23:30 | `HistoryPurgeTimeUtc`, `HistoryYears` |
+| Job                                                     | Time (UTC) | Setting                               |
+| ------------------------------------------------------- | ---------- | ------------------------------------- |
+| Ingestion: downloads new prices                         | 21:30      | `IngestionTimeUtc`                    |
+| Purge: deletes prices and dividends older than 10 years | 23:30      | `HistoryPurgeTimeUtc`, `HistoryYears` |
 
 The ingestion runs after the US close and before midnight in Zürich, in winter and summer. After that midnight, Yahoo's newest bar of the European exchanges fails the price check and is only stored a night later.
 
@@ -193,7 +147,7 @@ A move is abnormal above 80%, or beyond 8 standard deviations of the recent move
 
 ## What is kept in memory
 
-The free plan stops the app near 256 MB. A full cache takes about 150 MB in total.
+A full cache taking about 150 MB in total.
 
 - **Large answers** (overview, dividends, one document per year): prepared and compressed after every load.
 - **Last year of prices:** builds the overview and answers while the database is down.
@@ -204,10 +158,6 @@ The memory is loaded at startup, after every ingestion and after every admin dow
 Browsers keep the large answers too. They ask whether theirs is still the newest and download it only when it changed.
 
 To load the full history, request `/finance/history/year/{year}` for each year (about 1.4 MB compressed). After that, `/finance/history/range` with a recent `from` date brings only the new days.
-
-## Move to MSSQL later
-
-Only the `RandataApi/Data` folder contains SQL queries. The move needs another connection package, the MySQL-only statements there rewritten, and the tables created and copied.
 
 ## License
 
