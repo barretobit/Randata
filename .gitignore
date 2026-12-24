@@ -11,3 +11,5 @@ appsettings.Development.json
 .env
 # Website name and Web Deploy password saved by deploy.ps1, the password encrypted for one Windows user.
 deploy-settings.xml
+# Database dumps: personal data.
+backup/

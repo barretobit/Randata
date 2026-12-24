@@ -59,7 +59,6 @@ The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an
 | GET    | `/finance/overview/{symbol}`        | Every daily close and real close of one asset, as lists                                                                                        |
 | GET    | `/finance/assets`                   | Every tracked asset, by group                                                                                                                  |
 | GET    | `/finance/last-updated`             | Latest stored day of every symbol                                                                                                              |
-| GET    | `/finance/logs/all`                 | Logs of the ingestion jobs of the last 90 days, newest first                                                                                   |
 | GET    | `/finance/cache/status`             | How much is in memory, and since when                                                                                                          |
 | GET    | `/finance/cache/all`                | The last year of every asset, from memory                                                                                                      |
 | GET    | `/finance/cache/{group}`            | The last year of `stocks`, `indexes`, `metals`, `etfs` or `cryptos`, from memory                                                               |
@@ -68,8 +67,6 @@ The numbers are from December 2026. `POST /finance/admin/assets/onboard` adds an
 | GET    | `/health/data`                      | Whether the prices are up to date, with the outdated assets. HTTP 503 when they are not. Does not use the database                             |
 
 The histories of one asset (`.../history` and `/finance/overview/{symbol}`) take `from` and `to`, for example `/finance/stocks/NVDA/history?from=2026-01-01`. Both days are included, and both are optional.
-
-The API also serves `/homes` (real-estate listings with visits and links). See `/docs` for them.
 
 ### Good to know about the prices
 
@@ -100,8 +97,33 @@ They need the `X-Admin-Key` header with the `AdminKey` from the settings. Withou
 | GET    | `/finance/admin/cache/details`                   | What the cache holds per symbol, and how much memory it takes                                    |
 | GET    | `/finance/admin/database/check`                  | Finds out why the database cannot be reached. Takes up to 35 seconds                             |
 | GET    | `/finance/logs`                                  | Logs of the ingestion jobs of the last 7 days                                                    |
+| GET    | `/finance/logs/all`                              | Logs of the ingestion jobs of the last 90 days, newest first                                     |
+| GET    | `/finance/admin/requests/sources?days=30`        | Who uses the API: requests by website, program and place                                         |
+| GET    | `/finance/admin/requests?limit=100`              | The latest requests, newest first                                                                |
 
 Only one of the jobs over all symbols runs at a time: `ingest-daily`, `backfill`, `backfill-missing` and `backfill-inception-dates`. Starting a second one answers HTTP 409.
+
+## Limits
+
+They protect the API and its database from a visitor that sends too much. A visitor is an IP address, or an IPv6 network. Above a limit the answer is HTTP 429, with the seconds to wait in `Retry-After`.
+
+| What                                                | Limit per visitor                | Setting             |
+| --------------------------------------------------- | -------------------------------- | ------------------- |
+| Reading                                             | 300 requests per minute          | `RequestsPerMinute` |
+| `POST`, `PATCH`                                     | 30 requests per minute           | `ChangesPerMinute`  |
+| `/finance/history/all` and `/finance/history/range` | 2 at the same time, 10 more wait |                     |
+| Size of a request                                   | 1 MB, otherwise HTTP 413         |                     |
+
+The limits are in [RateLimits.cs](RandataApi/Infrastructure/RateLimits.cs), the settings in [RandataOptions.cs](RandataApi/RandataOptions.cs).
+
+## Who uses the API
+
+Every answered request becomes a row of `request_logs`, except `/health` and the refused ones (HTTP 429). `GET /finance/admin/requests/sources` sums them up:
+
+- **`source`** is the website that sent the request, for example `https://barretobit.github.io`. Without one, it came from a program or was typed into a browser: see `user_agent` and `organization`. A program can pretend to be a website, so it is a hint and no proof.
+- **`country`, `region`, `city` and `organization`** come from [ipwho.is](https://ipwho.is). It gets the network of the visitor (`203.0.113.0` for `203.0.113.77`), never the full address. The city is a guess, and often the one of the internet provider. `VisitorLocationsEnabled: false` switches this off.
+
+The log is written in the background, every 10 seconds, and never slows down or stops an answer. It takes at most 10,000 rows per day (`RequestLogRowsPerDay`), so a flood of requests cannot fill the database. IP addresses are personal data: rows older than 90 days are deleted.
 
 ## Code layout
 
@@ -110,8 +132,8 @@ Only one of the jobs over all symbols runs at a time: `ingest-daily`, `backfill`
 | `RandataApi/Controllers`    | The endpoints                                       |
 | `RandataApi/Services`       | Yahoo downloads, price checks, caches, jobs         |
 | `RandataApi/Data`           | All SQL queries                                     |
-| `RandataApi/Models`         | Assets, price bars, homes                           |
-| `RandataApi/Infrastructure` | Errors, admin key, passwords                        |
+| `RandataApi/Models`         | Assets, price bars, logs                            |
+| `RandataApi/Infrastructure` | Errors, admin key, rate limits, request log         |
 | `RandataApi.Tests`          | Tests                                               |
 | `sql`                       | Scripts that create the database tables             |
 
@@ -131,7 +153,7 @@ The ingestion only runs while the app is running, and the free plan stops an app
 
 When 5 symbols in a row fail, Yahoo blocks the server or cannot be reached: the run stops and is tried again later.
 
-Every run writes a start row and a summary row to `api_logs`, visible at `/finance/logs/all`. A start row without a summary or error row means that the app stopped during the run. No rows at all means that the app was not running.
+Every run writes a start row and a summary row to `api_logs`, visible at `/finance/logs`. A start row without a summary or error row means that the app stopped during the run. No rows at all means that the app was not running.
 
 **What is stored is what Yahoo has now.** Every download also deletes the stored bars of its days that Yahoo no longer confirms, for example a Sunday whose trades it added to Monday. When more than 1% of them are missing, the answer looks incomplete: nothing is deleted, and a warning is logged.
 
@@ -164,7 +186,11 @@ To load the full history, request `/finance/history/year/{year}` for each year (
 
 ## Database
 
-The scripts in `sql` create the tables. A database from before version 2.4.0 needs [migrate_daily_prices.sql](sql/migrate_daily_prices.sql) once, **before** the new version is deployed. The next nightly ingestion then fills in the real closes. That leaves the table about twice as large as needed: `OPTIMIZE TABLE daily_prices` on the day after makes it small again.
+The scripts in `sql` create the tables. Version 2.5.0 needs a new one: run [create_request_logs.sql](sql/create_request_logs.sql). Without it the API works, but logs no requests.
+
+Version 2.5.0 has no `/homes` endpoints anymore. **After** it is deployed, [drop_homes_tables.sql](sql/drop_homes_tables.sql) deletes their tables, with all data.
+
+A database from before version 2.4.0 needs [migrate_daily_prices.sql](sql/migrate_daily_prices.sql) once, **before** the new version is deployed. The next nightly ingestion then fills in the real closes. That leaves the table about twice as large as needed: `OPTIMIZE TABLE daily_prices` on the day after makes it small again.
 
 ## Tests
 

@@ -47,6 +47,21 @@ public sealed class RandataOptions
     /// <summary>First wait before a retry. Doubles with every retry.</summary>
     [Range(0, 60)]
     public double YahooRetrySeconds { get; set; } = 4;
+
+    /// <summary>What one visitor may read. LibertyFinance sends about one request per asset of a portfolio when it starts.</summary>
+    [Range(1, 100_000)]
+    public int RequestsPerMinute { get; set; } = 300;
+
+    /// <summary>What one visitor may send to change something.</summary>
+    [Range(1, 100_000)]
+    public int ChangesPerMinute { get; set; } = 30;
+
+    /// <summary>Rows of request_logs per day (UTC). So a flood of requests never fills the database.</summary>
+    [Range(0, 1_000_000)]
+    public int RequestLogRowsPerDay { get; set; } = 10_000;
+
+    /// <summary>Whether ipwho.is is asked for the place of a visitor. It gets the network, not the full address.</summary>
+    public bool VisitorLocationsEnabled { get; set; } = true;
 }
 
 public sealed class Pace

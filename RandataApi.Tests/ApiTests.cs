@@ -22,6 +22,8 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
             builder.UseSetting("ConnectionStrings:Randata", "Server=127.0.0.1;Port=1;ConnectionTimeout=1");
             builder.UseSetting("Randata:AdminKey", "right-key");
             builder.UseSetting("Randata:NightlyJobsEnabled", "false");
+            builder.UseSetting("Randata:RequestsPerMinute", "10000");
+            builder.UseSetting("Randata:VisitorLocationsEnabled", "false");
         }
     }
 
@@ -211,9 +213,20 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     [InlineData("/finance/metals/gold/history?from=x")]
     [InlineData("/finance/history/all?limit=0")]
     [InlineData("/finance/history/year/1200")]
-    [InlineData("/homes")]
     public async Task Wrong_parameters_are_422(string path) =>
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync(path)).StatusCode);
+
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/nothing-here")]
+    [InlineData("/finance/last-updated")] // an error, which removes the headers set before it
+    public async Task Every_answer_has_the_security_headers(string path)
+    {
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
+        Assert.Equal(["DENY"], response.Headers.GetValues("X-Frame-Options"));
+    }
 
     [Theory]
     [InlineData(null)]
@@ -240,9 +253,9 @@ public sealed class ApiTests : IClassFixture<ApiTests.ApiFactory>
     {
         var document = await GetAsync("/openapi.json");
         var adminPaths = document.GetProperty("paths").EnumerateObject()
-            .Where(path => path.Name.Contains("/admin/") || path.Name == "/finance/logs").ToList();
+            .Where(path => path.Name.Contains("/admin/") || path.Name.StartsWith("/finance/logs")).ToList();
 
-        Assert.Equal(14, adminPaths.Count);
+        Assert.Equal(17, adminPaths.Count);
         foreach (var path in adminPaths)
             foreach (var method in path.Value.EnumerateObject())
             {
@@ -259,6 +272,7 @@ public sealed class SettingsTests
     [Theory]
     [InlineData("Randata:HistoryYears", "0")]
     [InlineData("Randata:FullDownloadCycleDays", "0")]
+    [InlineData("Randata:RequestsPerMinute", "0")]
     public void A_dangerous_setting_stops_the_start(string setting, string value)
     {
         using var factory = new ApiTests.ApiFactory().WithWebHostBuilder(builder => builder.UseSetting(setting, value));

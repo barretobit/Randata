@@ -18,19 +18,19 @@ public sealed record OnboardAssetRequest(
 
 public sealed record UpdateAssetRequest([MaxLength(AssetEditor.MaxNameLength)] string? Name, Dictionary<string, JsonElement>? Properties);
 
+/// <summary>One asset or symbol at a time.</summary>
 [ApiController]
 [RequireAdminKey]
-[Route("finance")]
-public sealed class AdminController(
-    AssetEditor assetEditor, PriceCache priceCache, DataLoader dataLoader, AssetStore assetStore, PriceStore priceStore,
-    LogStore logStore, SymbolIngestion ingestion, BulkJobs bulkJobs, ConnectionCheck connectionCheck) : ControllerBase
+[Route("finance/admin")]
+public sealed class AdminAssetsController(
+    AssetEditor assetEditor, AssetStore assetStore, PriceStore priceStore, SymbolIngestion ingestion, DataLoader dataLoader) : ControllerBase
 {
     /// <summary>List assets</summary>
-    [HttpGet("admin/assets")]
+    [HttpGet("assets")]
     public async Task<object> GetAssets() => new { Assets = await assetStore.GetAllAsync() };
 
     /// <summary>Check symbol on Yahoo</summary>
-    [HttpGet("admin/assets/check")]
+    [HttpGet("assets/check")]
     public async Task<object> CheckSymbol([Required] string symbol, CancellationToken cancellationToken)
     {
         YahooHistory? history = null;
@@ -59,12 +59,12 @@ public sealed class AdminController(
     }
 
     /// <summary>Add asset</summary>
-    [HttpPost("admin/assets")]
+    [HttpPost("assets")]
     public Task<Asset> AddAsset(AddAssetRequest request) =>
         assetEditor.AddAsync(request.Symbol, request.Name, request.AssetType, request.Properties);
 
     /// <summary>Add asset with history</summary>
-    [HttpPost("admin/assets/onboard")]
+    [HttpPost("assets/onboard")]
     public async Task<object> OnboardAsset(OnboardAssetRequest request)
     {
         var asset = await assetEditor.AddAsync(request.Symbol, request.Name, request.AssetType);
@@ -85,12 +85,12 @@ public sealed class AdminController(
 
     /// <summary>Update asset</summary>
     /// <remarks>A property set to null is removed.</remarks>
-    [HttpPatch("admin/assets/{symbol}")]
+    [HttpPatch("assets/{symbol}")]
     public Task<Asset> UpdateAsset(string symbol, UpdateAssetRequest request) =>
         assetEditor.UpdateAsync(symbol, request.Name, request.Properties ?? []);
 
     /// <summary>Download symbol history</summary>
-    [HttpPost("admin/backfill-symbol")]
+    [HttpPost("backfill-symbol")]
     public async Task<object> BackfillSymbol([Required] string symbol)
     {
         var rowsWritten = await ingestion.BackfillAsync(symbol);
@@ -105,96 +105,10 @@ public sealed class AdminController(
     }
 
     /// <summary>Download asset history</summary>
-    [HttpPost("admin/assets/{symbol}/backfill")]
+    [HttpPost("assets/{symbol}/backfill")]
     public async Task<object> BackfillAsset(string symbol)
     {
         var asset = await assetEditor.GetAsync(symbol);
         return await BackfillSymbol(asset.Symbol);
-    }
-
-    /// <summary>Download all histories</summary>
-    /// <remarks>Takes many minutes.</remarks>
-    [HttpPost("admin/backfill")]
-    public Task<object> BackfillAll() => RunJobAsync(bulkJobs.BackfillAllAsync);
-
-    /// <summary>Download missing histories</summary>
-    /// <remarks>Takes many minutes.</remarks>
-    [HttpPost("admin/backfill-missing")]
-    public Task<object> BackfillMissing() => RunJobAsync(bulkJobs.BackfillMissingAsync);
-
-    /// <summary>Run nightly ingestion</summary>
-    [HttpPost("admin/ingest-daily")]
-    public Task<object> IngestDaily() => RunJobAsync(bulkJobs.IngestDailyAsync);
-
-    /// <summary>Download inception dates</summary>
-    [HttpPost("admin/assets/backfill-inception-dates")]
-    public async Task<object> BackfillInceptionDates()
-    {
-        var results = await bulkJobs.BackfillInceptionDatesAsync();
-        return new
-        {
-            Status = "done",
-            FetchedAt = DateTimeOffset.UtcNow,
-            Results = results.Select(result => new { Symbol = result.Key, InceptionDate = result.Value }),
-        };
-    }
-
-    /// <summary>Cache details</summary>
-    [HttpGet("admin/cache/details")]
-    public object GetCacheDetails() => priceCache.Details();
-
-    /// <summary>Reload cache</summary>
-    [HttpPost("admin/cache/refresh")]
-    public async Task<object> RefreshCache()
-    {
-        if (!await dataLoader.LoadAsync())
-            throw new ApiException(StatusCodes.Status503ServiceUnavailable, "Cache refresh failed.");
-        return new
-        {
-            Status = "done",
-            RefreshedAt = priceCache.LoadedAt,
-            Symbols = priceCache.Histories.Count,
-            TotalRows = priceCache.Histories.Values.Sum(history => history.Count),
-        };
-    }
-
-    /// <summary>Logs, last 7 days</summary>
-    [HttpGet("logs")]
-    public async Task<object> GetRecentLogs()
-    {
-        var logs = await logStore.GetSinceAsync(DateTime.UtcNow.AddDays(-7));
-        return new { logs.Count, Logs = logs };
-    }
-
-    /// <summary>Check database connection</summary>
-    [HttpGet("admin/database/check")]
-    public Task<object> CheckDatabase() => connectionCheck.RunAsync();
-
-    private async Task<object> RunJobAsync(Func<Task<List<SymbolResult>>> job)
-    {
-        var resultBySymbol = (await job()).ToDictionary(result => result.Symbol, StringComparer.OrdinalIgnoreCase);
-
-        // Every tracked asset, then the symbols the job updated that are stored without being tracked.
-        var assets = (await assetStore.GetAllAsync()).ToDictionary(asset => asset.Symbol, StringComparer.OrdinalIgnoreCase);
-        var symbols = assets.Keys.Union(resultBySymbol.Keys, StringComparer.OrdinalIgnoreCase).ToList();
-        var latestBars = await priceStore.GetLatestBarsAsync(symbols);
-        return new
-        {
-            Status = "done",
-            FetchedAt = DateTimeOffset.UtcNow,
-            Results = symbols.Select(symbol =>
-            {
-                var asset = assets.GetValueOrDefault(symbol);
-                var result = resultBySymbol.GetValueOrDefault(symbol);
-                return new
-                {
-                    Symbol = symbol,
-                    asset?.Name,
-                    asset?.AssetType,
-                    RowsWritten = result?.Error ?? (object?)result?.RowsWritten,
-                    Latest = latestBars.TryGetValue(symbol, out var bar) ? bar : (PriceBar?)null,
-                };
-            }),
-        };
     }
 }

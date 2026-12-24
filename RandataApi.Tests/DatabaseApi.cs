@@ -47,7 +47,7 @@ public sealed class DatabaseApi : WebApplicationFactory<Program>
 
         using var server = new MySqlConnection(ServerConnection);
         server.Execute($"CREATE DATABASE {databaseName} CHARACTER SET utf8mb4");
-        foreach (var script in new[] { "create_assets_table", "create_daily_prices", "create_dividends_table", "create_api_logs" })
+        foreach (var script in new[] { "create_assets_table", "create_daily_prices", "create_dividends_table", "create_api_logs", "create_request_logs" })
             Execute(File.ReadAllText(Path.Combine(SqlFolder(), script + ".sql")));
     }
 
@@ -82,6 +82,7 @@ public sealed class DatabaseApi : WebApplicationFactory<Program>
         builder.UseSetting("Randata:AdminKey", AdminKey);
         builder.UseSetting("Randata:NightlyJobsEnabled", "false");
         builder.UseSetting("Randata:YahooRetrySeconds", "0");
+        builder.UseSetting("Randata:VisitorLocationsEnabled", "false");
         builder.UseSetting("Randata:IngestionPace:DelaySeconds", "0");
         builder.UseSetting("Randata:IngestionPace:JitterSeconds", "0");
         builder.ConfigureTestServices(services =>

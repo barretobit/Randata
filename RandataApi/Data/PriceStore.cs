@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using Dapper;
 using RandataApi.Models;
 
@@ -151,11 +152,12 @@ public sealed class PriceStore(Database database)
         return bars;
     }
 
-    private async IAsyncEnumerable<SymbolPriceBar> StreamBarsAsync(string sql, object parameters)
+    private async IAsyncEnumerable<SymbolPriceBar> StreamBarsAsync(
+        string sql, object parameters, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await using var connection = await database.OpenAsync();
-        await using var reader = await connection.ExecuteReaderAsync(sql, parameters);
-        while (await reader.ReadAsync())
+        await using var reader = await connection.ExecuteReaderAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+        while (await reader.ReadAsync(cancellationToken))
             yield return ReadBar(reader);
     }
 

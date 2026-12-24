@@ -46,18 +46,7 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
         var starts = HorizonStarts(newestDay);
 
         var oldestCachedStart = priceCache.WindowStart.AddDays(BaseSearchDays);
-        var databaseBases = new Dictionary<string, Dictionary<string, double>>();
-        foreach (var (horizon, start) in starts.Where(entry => entry.Value < oldestCachedStart))
-        {
-            try
-            {
-                databaseBases[horizon] = await ReadBasesAsync(start);
-            }
-            catch (DatabaseUnavailableException) when (!requireDatabase)
-            {
-                break;
-            }
-        }
+        var databaseBases = await ReadLongHorizonsAsync(starts.Where(entry => entry.Value < oldestCachedStart), requireDatabase);
 
         var assets = catalog.ByGroup().Values
             .SelectMany(entries => entries)
@@ -124,6 +113,23 @@ public sealed class MarketOverview(AssetCatalog catalog, PriceCache priceCache, 
             .GroupBy(bar => MondayOf(bar.Date))
             .Select(week => week.Last().Close!.Value)
             .ToList();
+
+    /// <summary>By horizon and symbol, for the horizons that start before the prices in memory.</summary>
+    private async Task<Dictionary<string, Dictionary<string, double>>> ReadLongHorizonsAsync(
+        IEnumerable<KeyValuePair<string, DateOnly>> starts, bool requireDatabase)
+    {
+        var bases = new Dictionary<string, Dictionary<string, double>>();
+        try
+        {
+            foreach (var (horizon, start) in starts)
+                bases[horizon] = await ReadBasesAsync(start);
+        }
+        catch (DatabaseUnavailableException) when (!requireDatabase)
+        {
+            // The overview is sent without the horizons that are missing.
+        }
+        return bases;
+    }
 
     private async Task<Dictionary<string, double>> ReadBasesAsync(DateOnly start)
     {

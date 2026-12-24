@@ -14,6 +14,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             ApiException error => (error.StatusCode, error.Message),
             JobAlreadyRunningException => (StatusCodes.Status409Conflict, exception.Message),
             YahooException => (StatusCodes.Status502BadGateway, exception.Message),
+            BadHttpRequestException error => (error.StatusCode, error.Message),
             DatabaseUnavailableException or MySqlException { IsTransient: true } =>
                 (StatusCodes.Status503ServiceUnavailable, "The database is unavailable right now."),
             _ => (StatusCodes.Status500InternalServerError, "Internal Server Error"),

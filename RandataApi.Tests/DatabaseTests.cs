@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using RandataApi.Data;
 using RandataApi.Models;
 using RandataApi.Services;
@@ -331,6 +332,58 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(0, await CountAsync(client, "/finance/logs/all"));
         var lastUpdated = await client.GetFromJsonAsync<JsonElement>("/finance/last-updated");
         Assert.Equal($"{today:yyyy-MM-dd}", lastUpdated[0].GetProperty("last_date").GetString());
+    }
+
+    [DatabaseFact]
+    public async Task A_request_is_logged_with_its_website_and_shown_to_the_admin()
+    {
+        await api.Server.SendAsync(context =>
+        {
+            context.Request.Path = "/finance/stocks/NOPE";
+            context.Request.Headers.Origin = "https://barretobit.github.io";
+            context.Request.Headers.UserAgent = "Browser";
+            context.Connection.RemoteIpAddress = IPAddress.Parse("::ffff:8.8.8.8");
+        });
+        await WaitForRequestLogAsync(rows: 1);
+
+        using var client = api.CreateAdminClient();
+        var request = (await client.GetFromJsonAsync<JsonElement>("/finance/admin/requests")).GetProperty("requests")[0];
+        Assert.Equal("/finance/stocks/NOPE", request.GetProperty("path").GetString());
+        Assert.Equal(404, request.GetProperty("status_code").GetInt32());
+        Assert.Equal("8.8.8.8", request.GetProperty("client_address").GetString());
+
+        var source = (await client.GetFromJsonAsync<JsonElement>("/finance/admin/requests/sources")).GetProperty("sources")[0];
+        Assert.Equal("https://barretobit.github.io", source.GetProperty("source").GetString());
+        Assert.Equal("Browser", source.GetProperty("user_agent").GetString());
+        Assert.Equal(1, source.GetProperty("requests").GetInt32());
+    }
+
+    [DatabaseFact]
+    public async Task The_request_log_has_a_daily_limit_and_forgets_old_rows()
+    {
+        api.Execute("INSERT INTO request_logs (recorded_at, method, path, status_code, duration_ms) VALUES ('2001-01-01', 'GET', '/old', 200, 1)");
+        var options = Options.Create(new RandataOptions { RequestLogRowsPerDay = 2, VisitorLocationsEnabled = false });
+        using var writer = ActivatorUtilities.CreateInstance<RequestLogWriter>(api.Services, options);
+        for (var number = 0; number < 5; number++)
+            writer.Add(new RequestLogEntry { RecordedAt = DateTime.UtcNow, Method = "GET", Path = $"/{number}", StatusCode = 200 });
+
+        await writer.StartAsync(CancellationToken.None);
+        await WaitForRequestLogAsync(rows: 2);
+        await writer.StopAsync(CancellationToken.None);
+
+        Assert.Equal(["/0", "/1"], api.Query<string>("SELECT path FROM request_logs ORDER BY id"));
+    }
+
+    /// <summary>The log is written in the background.</summary>
+    private async Task WaitForRequestLogAsync(int rows)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var paths = api.Query<string>("SELECT path FROM request_logs");
+            if (paths.Count == rows && !paths.Contains("/old")) return;
+            await Task.Delay(50);
+        }
+        Assert.Fail($"The request log did not get {rows} rows.");
     }
 
     /// <summary>One bar per day, the last one today.</summary>
