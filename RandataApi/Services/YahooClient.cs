@@ -120,8 +120,8 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
         var metadata = result.GetProperty("meta");
         var exchangeOffset = TimeSpan.FromSeconds(metadata.GetProperty("gmtoffset").GetInt32());
         var dividends = ParseDividends(symbol, result, exchangeOffset);
-        return new YahooHistory(
-            ParseDetails(metadata), DividendAdjustment.Apply(ParseBars(result, exchangeOffset), dividends), dividends);
+        var bars = Demergers.CorrectPrices(symbol, ParseBars(result, exchangeOffset));
+        return new YahooHistory(ParseDetails(metadata), DividendAdjustment.Apply(bars, dividends), dividends);
     }
 
     private static YahooSymbolDetails ParseDetails(JsonElement metadata)
@@ -176,6 +176,7 @@ public sealed class YahooClient(HttpClient httpClient, IOptions<RandataOptions> 
                 ExchangeDate(dividend.Value.GetProperty("date").GetInt64(), exchangeOffset),
                 dividend.Value.GetProperty("amount").GetDouble()))
             .Where(dividend => dividend.Amount > 0)
+            .Select(Demergers.CorrectDividend)
             .OrderBy(dividend => dividend.Date)
             .ToList();
     }

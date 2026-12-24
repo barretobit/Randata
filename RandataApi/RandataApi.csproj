@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Raise with every API change. GET /health shows it, with the git commit of the build. -->
-    <Version>2.5.0</Version>
+    <Version>2.5.1</Version>
     <!-- The free hosting plan gives the API 256 MB of memory: this garbage collector uses less of it. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
